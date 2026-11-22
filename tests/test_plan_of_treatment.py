@@ -239,7 +239,7 @@ OTHER = cda_id("9.9", "OTHER")
 THIRD = cda_id("9.9", "THIRD")
 
 ACT_WITH_ENCOUNTER = (
-    '<entry><act classCode="ACT" moodCode="EVN"><entryRelationship typeCode="COMP">'
+    f'<entry><act classCode="ACT" moodCode="EVN">{SAME}<entryRelationship typeCode="COMP">'
     f'<encounter classCode="ENC" moodCode="EVN">{SAME}</encounter>'
     "</entryRelationship></act></entry>"
 )
@@ -306,6 +306,14 @@ def test_same_id_nested_in_act_is_not_a_clash():
     (e,) = encounters_of(bundle)
     assert e["status"] == "planned"
     assert report.documents[0].section("Plan of Treatment").skipped == []
+
+
+def test_encounters_code_wins_over_plan_template():
+    """A section with the Encounters code and the Plan template stays Encounters (spec order)."""
+    bundle, report = convert_sections(section(ENCOUNTERS, finished(SAME), template=PLAN_TEMPLATE))
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "finished"
+    assert report.documents[0].section("Encounters") is not None
 
 
 def test_encounters_id_set_built_once(monkeypatch):

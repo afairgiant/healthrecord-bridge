@@ -25,7 +25,8 @@ All notable changes to this project are recorded here. The format follows
 - A Plan of Treatment section, even with no entries, is now listed under
   `DocumentReport.sections`, not `unknown_sections` (this changes `report.format()` and
   `to_dict()`); for a Plan section with no `<code>`, the synthesizer's `entries_replaced` key
-  is now `18776-5` instead of its title.
+  is now `18776-5` instead of its title (such a section is still listed under the synthesizer
+  report's `unrecognized_sections`, as before).
 
 ## [0.3.0] - 2026-11-17
 

@@ -197,7 +197,9 @@ Text-only sections (notes, history of present illness, payers, family history
 and so on) are reduced to "Narrative removed." with "Removed" in place of their entry text
 and hashed codes; sections the converter does not recognise get the same treatment and are
 listed in the report under `unrecognized_sections`. Plan of Treatment is converted (see
-below) but the synthesizer still blanks it the same way.
+below) but the synthesizer still blanks its entries the same way. Converting synthesized output
+therefore gives a planned `Encounter` whose type is a placeholder ("Removed") code, because
+the synthesizer blanks the entries but keeps the encounter.
 
 All choices come from a generator seeded with `--seed`, so the same seed gives
 byte-identical output; without a seed a random one is used and printed. The seed is a
@@ -265,14 +267,14 @@ name, the narrative text it references (`<reference value="#id"/>`) is carried i
 ### Not mapped yet
 
 Plan of Treatment (only its Planned Encounters are converted; planned procedures,
-observations, medications, supplies, goals and instructions are not), Imaging Studies and the
-DICOM catalog, Functional Status, Mental Status,
-Family History, Medical Equipment, Payers, Advance Directives, Goals, Health Concerns, Care
-Team, notes sections, and any other section not in the table. These are counted and listed
-in the report with their entry counts so you can see what is being left behind. Vital sign
-panels are not grouped (no blood pressure panel with components; systolic and diastolic are
-separate Observations). Encounter and medication references between resources (for example
-`Condition.encounter`) are not populated.
+observations, medications, supplies, goals and instructions are not, and they are counted as
+skipped in the section's report line), Imaging Studies and the DICOM catalog, Functional
+Status, Mental Status, Family History, Medical Equipment, Payers, Advance Directives, Goals,
+Health Concerns, Care Team, notes sections, and any other section not in the table. The
+other sections are counted and listed in the report with their entry counts so you can see
+what is being left behind. Vital sign panels are not grouped (no blood pressure panel with
+components; systolic and diastolic are separate Observations). Encounter and medication
+references between resources (for example `Condition.encounter`) are not populated.
 
 ## Deterministic ids and upserts
 
