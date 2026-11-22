@@ -11,6 +11,7 @@ from .mappers.allergies import map_allergies
 from .mappers.encounters import map_encounters
 from .mappers.immunizations import map_immunizations
 from .mappers.medications import map_medications
+from .mappers.plan_of_treatment import map_plan_of_treatment
 from .mappers.problems import map_problems
 from .mappers.procedures import map_procedures
 from .mappers.results import map_results
@@ -54,6 +55,14 @@ SECTION_SPECS: tuple[SectionSpec, ...] = (
     _spec("Results", "30954-2", "2.16.840.1.113883.10.20.22.2.3", map_results),
     _spec("Immunizations", "11369-6", "2.16.840.1.113883.10.20.22.2.2", map_immunizations),
     _spec("Social History", "29762-2", "2.16.840.1.113883.10.20.22.2.17", map_social_history),
+    # Last: find_spec returns the first match, so a section that also matches Encounters stays
+    # Encounters. No ``.1`` template root exists for this section, so not ``_spec``.
+    SectionSpec(
+        "Plan of Treatment",
+        "18776-5",
+        frozenset({"2.16.840.1.113883.10.20.22.2.10"}),
+        map_plan_of_treatment,
+    ),
 )
 
 KNOWN_UNMAPPED: dict[str, str] = {

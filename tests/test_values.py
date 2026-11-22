@@ -299,6 +299,9 @@ def test_encounters():
     disposition = admission["hospitalization"]["dischargeDisposition"]["coding"][0]
     assert disposition["system"] == "http://terminology.hl7.org/CodeSystem/v2-0112"
     assert disposition["code"] == "01"
+    follow_up = _one(encounters, period={"start": "2024-09-01"})
+    assert follow_up["status"] == "planned"
+    assert follow_up["class"]["code"] == "AMB"
 
 
 def test_vital_signs():

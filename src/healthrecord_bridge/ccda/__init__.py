@@ -21,13 +21,16 @@ from . import xdm
 from .anonymize import AnonymizeReport, anonymize, anonymize_file
 from .context import Context
 from .datetime_utils import normalize_offset
-from .document import CdaDocument
+from .document import CdaDocument, Section
 from .errors import CcdaError, NoDocumentsFoundError, NotClinicalDocumentError, UnsafeXmlError
 from .header import map_custodian, map_document_reference, map_patient, map_provenance
-from .ids import NAMESPACE_HRB
+from .ids import NAMESPACE_HRB, CdaId
+from .mappers._shared import entries
+from .mappers.encounters import map_encounters
 from .report import ConversionReport, DocumentReport, SectionReport, UnknownSection
 from .sections import KNOWN_UNMAPPED, find_spec
 from .synthesize import SynthesizeReport, synthesize, synthesize_file
+from .xml import local_name
 
 __all__ = [
     "NAMESPACE_HRB",
@@ -70,7 +73,9 @@ def convert_document(
     if custodian:
         resources.append(custodian)
 
-    for section in doc.sections():
+    sections = doc.sections()
+    ctx.encounter_first_ids = _encounter_first_ids(ctx, sections)
+    for section in sections:
         spec = find_spec(section)
         if spec is None:
             title = section.title or KNOWN_UNMAPPED.get(section.code or "")
@@ -113,6 +118,21 @@ def convert_document(
             "kept only at the precision before it (the month, or the date)"
         )
     return resources, report
+
+
+def _encounter_first_ids(ctx: Context, sections: list[Section]) -> frozenset[CdaId]:
+    """First CDA id of each encounter ``map_encounters`` would map, over all Encounters sections."""
+    found: set[CdaId] = set()
+    for section in sections:
+        spec = find_spec(section)
+        if spec is None or spec.mapper is not map_encounters:
+            continue
+        for _ordinal, _entry, stmt in entries(section.element):
+            if stmt is not None and local_name(stmt) == "encounter":
+                ids = ctx.ids_of(stmt)
+                if ids:
+                    found.add(ids[0])
+    return frozenset(found)
 
 
 def convert_bytes(

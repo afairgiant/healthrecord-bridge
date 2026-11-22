@@ -60,7 +60,9 @@ def test_counts_match_section_entries(fixture_path):
     assert meds + skipped("Medications") == entries.get("10160-0", 0)
     assert len(types.get("Condition", [])) == entries.get("11450-4", 0)
     assert len(types.get("Procedure", [])) == entries.get("47519-4", 0)
-    assert len(types.get("Encounter", [])) == entries.get("46240-8", 0)
+    assert len(types.get("Encounter", [])) == entries.get("46240-8", 0) + entries.get(
+        "18776-5", 0
+    ) - skipped("Plan of Treatment")
     assert len(types.get("Immunization", [])) == entries.get("11369-6", 0)
 
     organizers, lab_obs = component_observation_counts(fixture_path, "30954-2")
@@ -100,9 +102,10 @@ def test_provenance_targets_everything(fixture_path):
 def test_report_lists_unmapped_sections_and_code_systems():
     _, report = convert(HANDWRITTEN)
     doc = report.documents[0]
-    unknown = {u.code: u for u in doc.unknown_sections}
-    assert "18776-5" in unknown
-    assert unknown["18776-5"].entries == 1
+    assert doc.unknown_sections == []
+    plan = doc.section("Plan of Treatment")
+    assert plan is not None
+    assert plan.entries_seen == 1 and plan.resources_produced == 1
     assert "1.2.840.114350.1.13.999.2.7.2.698288" in doc.unmapped_code_systems
     meds = doc.section("Medications")
     assert meds is not None

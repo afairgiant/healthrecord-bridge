@@ -202,3 +202,68 @@ def test_entries_with_nothing_to_key_on_stay_within_their_document(tmp_path):
         for doc in ("DOC-1", "DOC-2")
         for n in (1, 2)
     ]
+
+
+def planned_encounter(ext: str | None, when: str = "20270115093000-0500") -> str:
+    ident = f'<id root="9.9" extension="{ext}"/>' if ext else ""
+    return (
+        '<entry><encounter classCode="ENC" moodCode="APT">'
+        f"{ident}"
+        '<code code="185389009" codeSystem="2.16.840.1.113883.6.96"/>'
+        f'<statusCode code="active"/><effectiveTime value="{when}"/></encounter></entry>'
+    )
+
+
+def finished_encounter(ext: str, when: str = "20270115093000-0500") -> str:
+    return (
+        '<entry><encounter classCode="ENC" moodCode="EVN">'
+        f'<id root="9.9" extension="{ext}"/>'
+        '<code code="185389009" codeSystem="2.16.840.1.113883.6.96"/>'
+        f'<statusCode code="completed"/><effectiveTime value="{when}"/></encounter></entry>'
+    )
+
+
+def test_planned_encounter_id_stable_across_documents(tmp_path):
+    first = write(tmp_path, "DOC-1", planned_encounter("APT-1"), "18776-5")
+    second = write(tmp_path, "DOC-2", planned_encounter("APT-1"), "18776-5")
+    merged, _ = convert_many([first, second])
+    (enc,) = by_type(merged)["Encounter"]
+    assert enc["id"] == resource_id("Encounter", CdaId("9.9", "APT-1"))
+    assert enc["status"] == "planned"
+
+
+def test_planned_encounter_without_id_uses_content_id(tmp_path):
+    first = write(tmp_path, "DOC-1", planned_encounter(None), "18776-5")
+    second = write(tmp_path, "DOC-2", planned_encounter(None), "18776-5")
+    one, _ = convert(first)
+    merged, _ = convert_many([first, second])
+    patient = f"Patient/{by_type(one)['Patient'][0]['id']}"
+    expected = content_id(
+        "Encounter",
+        patient,
+        "18776-5",
+        "http://snomed.info/sct|185389009",
+        "20270115093000-0500",
+        "",
+    )
+    assert [e["id"] for e in by_type(one)["Encounter"]] == [expected]
+    assert [e["id"] for e in by_type(merged)["Encounter"]] == [expected]
+
+
+def test_planned_then_finished_across_documents(tmp_path):
+    plan = write(tmp_path, "DOC-1", planned_encounter("APT-1"), "18776-5")
+    done = write(tmp_path, "DOC-2", finished_encounter("APT-1"), "46240-8")
+    merged, _ = convert_many([plan, done])
+    (enc,) = by_type(merged)["Encounter"]
+    assert enc["id"] == resource_id("Encounter", CdaId("9.9", "APT-1"))
+    assert enc["status"] == "finished"
+
+
+def test_finished_then_planned_across_documents(tmp_path):
+    """Pins a limit, not a wanted outcome: the later input wins, even a stale planned copy."""
+    done = write(tmp_path, "DOC-1", finished_encounter("APT-1"), "46240-8")
+    plan = write(tmp_path, "DOC-2", planned_encounter("APT-1"), "18776-5")
+    merged, _ = convert_many([done, plan])
+    (enc,) = by_type(merged)["Encounter"]
+    assert enc["id"] == resource_id("Encounter", CdaId("9.9", "APT-1"))
+    assert enc["status"] == "planned"

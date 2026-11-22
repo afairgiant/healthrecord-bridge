@@ -772,7 +772,7 @@
         </section>
       </component>
 
-      <!-- ===================== Plan of Treatment (not mapped yet) ===================== -->
+      <!-- ===================== Plan of Treatment (planned encounters) ===================== -->
       <component>
         <section>
           <templateId root="2.16.840.1.113883.10.20.22.2.10" extension="2014-06-09"/>

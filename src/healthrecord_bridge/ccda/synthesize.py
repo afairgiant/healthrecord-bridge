@@ -1255,7 +1255,7 @@ class _Synthesizer:
         key = section.code or (spec.loinc if spec else section.title) or "?"
         entries = section.entries
         self.report.entries_replaced[key] = self.report.entries_replaced.get(key, 0) + len(entries)
-        if spec is None:
+        if spec is None or spec.loinc not in _HANDLERS:
             if section.code not in KNOWN_UNMAPPED:
                 self.report.unrecognized_sections.append(
                     {"code": section.code, "title": section.title, "entries": len(entries)}

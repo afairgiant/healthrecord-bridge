@@ -6,6 +6,27 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Plan of Treatment (LOINC 18776-5) is converted: each Planned Encounter (an `encounter`
+  entry in a planned mood, such as MyChart's upcoming appointments) becomes an `Encounter`
+  with status `planned` (`cancelled` for a cancelled or aborted statusCode, `entered-in-error`
+  for nullified). Other Plan entries are skipped and counted in the report, as are
+  event-mood encounters and entries that share their first id with an encounter in an
+  Encounters section of the same document. Planned procedures, observations and the other
+  Plan entries are still not converted, and the moodCode of the Encounters section (#27) is
+  still ignored. The handwritten fixture gains one id in `expected_ids.json`.
+
+### Changed
+
+- When several documents are merged, a planned copy of an encounter from Plan of Treatment
+  can now replace a finished copy with the same id if its document comes later (input or
+  filename order); before, Plan of Treatment produced nothing.
+- A Plan of Treatment section, even with no entries, is now listed under
+  `DocumentReport.sections`, not `unknown_sections` (this changes `report.format()` and
+  `to_dict()`); for a Plan section with no `<code>`, the synthesizer's `entries_replaced` key
+  is now `18776-5` instead of its title.
+
 ## [0.3.0] - 2026-11-17
 
 ### Changed
