@@ -56,8 +56,6 @@ DOC0001.XML (document id 1.2.840.114350.1.13.999.2.7.8.688883.9999:CCD-2024-0000
   Problems           entries    2  resources    2  skipped   0
   ...
   Plan of Treatment  entries    1  resources    1  skipped   0
-  not mapped in this version:
-    47420-5    Functional Status (2 entries)
   code systems emitted as urn:oid: 1.2.840.114350.1.13.999.2.7.2.698288
   resources: AllergyIntolerance 2, Condition 2, DiagnosticReport 1, ...
 ```
