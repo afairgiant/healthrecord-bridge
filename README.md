@@ -198,8 +198,7 @@ and so on) are reduced to "Narrative removed." with "Removed" in place of their 
 and hashed codes; sections the converter does not recognise get the same treatment and are
 listed in the report under `unrecognized_sections`. Plan of Treatment is converted (see
 below) but the synthesizer still blanks its entries the same way. Converting synthesized output
-therefore gives a planned `Encounter` whose type is a placeholder ("Removed") code, because
-the synthesizer blanks the entries but keeps the encounter.
+therefore gives a planned `Encounter` whose type is a placeholder ("Removed") code.
 
 All choices come from a generator seeded with `--seed`, so the same seed gives
 byte-identical output; without a seed a random one is used and printed. The seed is a

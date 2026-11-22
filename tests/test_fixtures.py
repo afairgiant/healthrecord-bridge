@@ -99,7 +99,7 @@ def test_provenance_targets_everything(fixture_path):
     assert prov["agent"][0]["who"]["display"]
 
 
-def test_report_lists_unmapped_sections_and_code_systems():
+def test_report_lists_sections_and_unmapped_code_systems():
     _, report = convert(HANDWRITTEN)
     doc = report.documents[0]
     assert doc.unknown_sections == []
