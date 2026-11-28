@@ -15,17 +15,17 @@ _PLAN_CODE = "18776-5"
 
 
 def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> list[dict]:
-    """Convert the encounters of a Plan of Treatment; every other entry is skipped and counted."""
+    """Convert the encounters of a Plan of Treatment; other entries are counted as not converted."""
     out: list[dict] = []
     for ordinal, _entry, stmt in entries(section.element):
         if stmt is None:
             sr.skipped.append(SkippedEntry("entry has no clinical statement", ordinal))
             continue
         if local_name(stmt) != "encounter":
-            sr.skipped.append(SkippedEntry(f"unsupported statement {local_name(stmt)}", ordinal))
+            sr.not_converted += 1
             continue
         if mood(stmt) == "EVN":
-            sr.skipped.append(SkippedEntry("encounter in event mood", ordinal))
+            sr.not_converted += 1
             continue
         ids = ctx.ids_of(stmt)
         if ids and ids[0] in ctx.encounter_first_ids:

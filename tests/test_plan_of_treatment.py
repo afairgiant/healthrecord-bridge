@@ -135,7 +135,11 @@ def test_planned_observation_and_procedure_not_converted():
         '<templateId root="2.16.840.1.113883.10.20.22.4.41"/>'
         '<code code="73761001" codeSystem="2.16.840.1.113883.6.96"/></procedure></entry>'
     )
-    bundle, report = convert_sections(section(entries=enc() + obs + proc))
+    act = (
+        '<entry><act classCode="ACT" moodCode="INT">'
+        '<code code="711000087100" codeSystem="2.16.840.1.113883.6.96"/></act></entry>'
+    )
+    bundle, report = convert_sections(section(entries=enc() + obs + proc + act))
     assert len(encounters_of(bundle)) == 1
     assert set(by_type(bundle)) == {
         "Patient",
@@ -145,14 +149,12 @@ def test_planned_observation_and_procedure_not_converted():
     }
     sr = report.documents[0].section("Plan of Treatment")
     assert sr is not None
-    assert (sr.entries_seen, sr.resources_produced) == (3, 1)
-    assert [(s.reason, s.ordinal) for s in sr.skipped] == [
-        ("unsupported statement observation", 1),
-        ("unsupported statement procedure", 2),
-    ]
+    assert (sr.entries_seen, sr.resources_produced) == (4, 1)
+    assert sr.skipped == []
+    assert sr.not_converted == 3
     text = report.format()
-    assert "unsupported statement observation" in text
-    assert "unsupported statement procedure" in text
+    assert "unsupported statement" not in text
+    assert "not converted   3" in text
 
 
 @pytest.mark.parametrize(
@@ -172,25 +174,28 @@ def test_status_overrides(status, expected):
     assert e["status"] == expected
 
 
-def test_event_mood_encounter_is_skipped():
+def test_event_mood_encounter_is_not_converted():
     bundle, report = convert_sections(section(entries=enc("EVN", status="completed")))
     assert encounters_of(bundle) == []
     sr = report.documents[0].section("Plan of Treatment")
-    assert [s.reason for s in sr.skipped] == ["encounter in event mood"]
+    assert sr.skipped == []
+    assert sr.not_converted == 1
 
 
-def test_missing_mood_is_skipped():
+def test_missing_mood_is_not_converted():
     bundle, report = convert_sections(section(entries=enc(None)))
     assert encounters_of(bundle) == []
     sr = report.documents[0].section("Plan of Treatment")
-    assert [s.reason for s in sr.skipped] == ["encounter in event mood"]
+    assert sr.skipped == []
+    assert sr.not_converted == 1
 
 
 def test_lowercase_mood():
     bundle, report = convert_sections(section(entries=enc("evn")))
     assert encounters_of(bundle) == []
     sr = report.documents[0].section("Plan of Treatment")
-    assert [s.reason for s in sr.skipped] == ["encounter in event mood"]
+    assert sr.skipped == []
+    assert sr.not_converted == 1
 
 
 def test_planned_without_effective_time():
@@ -250,7 +255,7 @@ def finished(*ids: str) -> str:
 
 
 CLASH = "also in Encounters section"
-EVENT = "encounter in event mood"
+NOT_CONVERTED = object()
 
 
 @pytest.mark.parametrize(
@@ -261,7 +266,7 @@ EVENT = "encounter in event mood"
         (False, (NULL_ID, SAME), (NULL_ID, SAME), "APT", False, CLASH),
         (True, (NULL_ID, SAME), (NULL_ID, SAME), "APT", False, CLASH),
         (False, (SAME,), (SAME,), "APT", True, CLASH),
-        (False, (SAME,), (SAME,), "EVN", False, EVENT),
+        (False, (SAME,), (SAME,), "EVN", False, NOT_CONVERTED),
         (False, (NULL_ID, OTHER), (NULL_ID, SAME), "APT", False, None),
         (False, (SAME, OTHER), (OTHER, SAME), "APT", False, None),
         (False, (OTHER, SAME), (SAME,), "APT", False, None),
@@ -272,7 +277,7 @@ EVENT = "encounter in event mood"
         "null-then-same",
         "null-then-same-plan-before",
         "encounters-by-template",
-        "event-mood-reports-event",
+        "event-mood-is-not-converted",
         "null-then-different",
         "plan-first-equals-second-only",
         "plan-second-equals-first",
@@ -292,11 +297,18 @@ def test_same_id_in_encounters_and_plan(
     if outcome is None:
         assert sorted(e["status"] for e in found) == ["finished", "planned"]
         assert sr.skipped == []
+        assert sr.not_converted == 0
+        return
+    if outcome is NOT_CONVERTED:
+        assert [e["status"] for e in found] == ["finished"]
+        assert sr.skipped == []
+        assert sr.not_converted == 1
         return
     (e,) = found
     assert e["status"] == "finished"
     assert e["id"] == resource_id("Encounter", CdaId("9.9", "SAME"))
     assert [s.reason for s in sr.skipped] == [outcome]
+    assert sr.not_converted == 0
 
 
 def test_same_id_nested_in_act_is_not_a_clash():
@@ -306,6 +318,45 @@ def test_same_id_nested_in_act_is_not_a_clash():
     (e,) = encounters_of(bundle)
     assert e["status"] == "planned"
     assert report.documents[0].section("Plan of Treatment").skipped == []
+
+
+def test_mixed_plan_section_counts():
+    apt = enc(ids=(cda_id("9.9", "A1"),)) + enc(ids=(cda_id("9.9", "A2"),))
+    prp = (
+        '<entry><observation classCode="OBS" moodCode="PRP">'
+        '<code code="2345-7"/></observation></entry>'
+    )
+    proc = (
+        '<entry><procedure classCode="PROC" moodCode="INT">'
+        '<code code="73761001"/></procedure></entry>'
+    )
+    bundle, report = convert_sections(section(entries=apt + prp * 5 + proc))
+    assert len(encounters_of(bundle)) == 2
+    doc = report.documents[0]
+    sr = doc.section("Plan of Treatment")
+    assert (sr.entries_seen, sr.resources_produced) == (8, 2)
+    assert sr.skipped == []
+    assert sr.not_converted == 6
+    assert sr.entries_seen == sr.resources_produced + len(sr.skipped) + sr.not_converted
+    assert doc.unknown_sections == []
+
+
+def test_entry_without_statement_is_still_skipped():
+    _, report = convert_sections(section(entries="<entry><text>x</text></entry>"))
+    sr = report.documents[0].section("Plan of Treatment")
+    assert [s.reason for s in sr.skipped] == ["entry has no clinical statement"]
+    assert sr.not_converted == 0
+
+
+def test_nested_planned_encounter_is_not_searched():
+    nested = (
+        '<entry><act classCode="ACT" moodCode="INT"><entryRelationship typeCode="COMP">'
+        '<encounter classCode="ENC" moodCode="APT"><statusCode code="active"/></encounter>'
+        "</entryRelationship></act></entry>"
+    )
+    bundle, report = convert_sections(section(entries=nested))
+    assert encounters_of(bundle) == []
+    assert report.documents[0].section("Plan of Treatment").not_converted == 1
 
 
 def test_encounters_code_wins_over_plan_template():
@@ -413,8 +464,13 @@ def test_no_new_fields_leak():
         '<participant typeCode="LOC"><participantRole><playingEntity>'
         "<name>Example Clinic</name></playingEntity></participantRole></participant>"
     )
+    other = (
+        '<entry><observation classCode="OBS" moodCode="PRP">'
+        '<code code="SECRET-OBS-CODE" codeSystem="2.16.840.1.113883.6.1"/>'
+        "<text>SECRET-OBS-TEXT</text></observation></entry>"
+    )
     bundle, report = convert_sections(
-        section(entries=enc(ids=(cda_id("9.9", "SECRET-APT-77"),), extra=extra))
+        section(entries=enc(ids=(cda_id("9.9", "SECRET-APT-77"),), extra=extra) + other)
     )
     (e,) = encounters_of(bundle)
     allowed = {
@@ -434,7 +490,15 @@ def test_no_new_fields_leak():
     }
     assert set(e) <= allowed
     shown = report.format() + json.dumps(report.to_dict())
-    for secret in ("SECRET-APT-77", "20270115", "2027-01-15", "Quillfeather", "Zelda"):
+    for secret in (
+        "SECRET-APT-77",
+        "20270115",
+        "2027-01-15",
+        "Quillfeather",
+        "Zelda",
+        "SECRET-OBS-CODE",
+        "SECRET-OBS-TEXT",
+    ):
         assert secret not in shown
     dumped = json.dumps(bundle)
     assert "tel:+1-555-0100" not in dumped

@@ -55,6 +55,10 @@ def test_counts_match_section_entries(fixture_path):
         s = doc.section(name)
         return len(s.skipped) if s else 0
 
+    def not_converted(name: str) -> int:
+        s = doc.section(name)
+        return s.not_converted if s else 0
+
     assert len(types.get("AllergyIntolerance", [])) == entries.get("48765-2", 0)
     meds = len(types.get("MedicationStatement", [])) + len(types.get("MedicationRequest", []))
     assert meds + skipped("Medications") == entries.get("10160-0", 0)
@@ -62,7 +66,7 @@ def test_counts_match_section_entries(fixture_path):
     assert len(types.get("Procedure", [])) == entries.get("47519-4", 0)
     assert len(types.get("Encounter", [])) == entries.get("46240-8", 0) + entries.get(
         "18776-5", 0
-    ) - skipped("Plan of Treatment")
+    ) - skipped("Plan of Treatment") - not_converted("Plan of Treatment")
     assert len(types.get("Immunization", [])) == entries.get("11369-6", 0)
 
     organizers, lab_obs = component_observation_counts(fixture_path, "30954-2")
@@ -106,6 +110,7 @@ def test_report_lists_sections_and_unmapped_code_systems():
     plan = doc.section("Plan of Treatment")
     assert plan is not None
     assert plan.entries_seen == 1 and plan.resources_produced == 1
+    assert plan.not_converted == 0 and plan.skipped == []
     assert "1.2.840.114350.1.13.999.2.7.2.698288" in doc.unmapped_code_systems
     meds = doc.section("Medications")
     assert meds is not None

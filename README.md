@@ -60,6 +60,8 @@ DOC0001.XML (document id 1.2.840.114350.1.13.999.2.7.8.688883.9999:CCD-2024-0000
   resources: AllergyIntolerance 2, Condition 2, DiagnosticReport 1, ...
 ```
 
+The `not converted` column appears on a section's line only when it is not zero.
+
 ## Library
 
 ```python
@@ -249,7 +251,7 @@ The converter locates sections by LOINC `section/code` or by `templateId`; eithe
 | Problems | 11450-4 | `Condition` (SNOMED and ICD-10-CM codes, onset, abatement, clinicalStatus, category problem-list-item) |
 | Procedures | 47519-4 | `Procedure` (code, status, performed date or period, body site, performer) |
 | Encounters | 46240-8 | `Encounter` (class derived from the type code, type, period, participants, location display, reason, discharge disposition) |
-| Plan of Treatment | 18776-5 | `Encounter` with status `planned` for each Planned Encounter (any `encounter` entry whose moodCode is not EVN, such as an upcoming appointment: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, anything else `planned`. Other entries, event-mood encounters and encounters whose first id is also the first id of an encounter in an Encounters section of the same document are skipped and counted in the report |
+| Plan of Treatment | 18776-5 | `Encounter` with status `planned` for each Planned Encounter (any `encounter` entry whose moodCode is not EVN, such as an upcoming appointment: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, anything else `planned`. Other entries and event-mood encounters are counted as *not converted*; encounters whose first id is also the first id of an encounter in an Encounters section of the same document are skipped |
 | Vital Signs | 8716-3 | One `Observation` per organizer component (category vital-signs, LOINC code, UCUM quantity, effective time) |
 | Results | 30954-2 | `DiagnosticReport` per organizer plus one `Observation` per component (category laboratory; quantity, string, coded or range values; reference ranges; interpretation) |
 | Immunizations | 11369-6 | `Immunization` (CVX code, occurrence date, completed or not-done with reason, lot number, manufacturer, route, site, dose, performer) |
@@ -266,14 +268,17 @@ name, the narrative text it references (`<reference value="#id"/>`) is carried i
 ### Not mapped yet
 
 Plan of Treatment (only its Planned Encounters are converted; planned procedures,
-observations, medications, supplies, goals and instructions are not, and they are counted as
-skipped in the section's report line), Imaging Studies and the DICOM catalog, Functional
-Status, Mental Status, Family History, Medical Equipment, Payers, Advance Directives, Goals,
-Health Concerns, Care Team, notes sections, and any other section not in the table. The
-other sections are counted and listed in the report with their entry counts so you can see
-what is being left behind. Vital sign panels are not grouped (no blood pressure panel with
-components; systolic and diastolic are separate Observations). Encounter and medication
-references between resources (for example `Condition.encounter`) are not populated.
+observations, medications, supplies, goals and instructions are not, and they are counted
+under `not converted` on the section's report line, `SectionReport.not_converted`;
+`skipped` is kept for malformed entries and for planned encounters dropped because the
+Encounters section already has them), Imaging Studies and the DICOM catalog, Functional
+Status, Mental Status, Family History, Medical Equipment, Payers, Advance Directives,
+Goals, Health Concerns, Care Team, notes sections, and any other section not in the table.
+The other sections are counted and listed in the report with their entry counts so you can
+see what is being left behind. Vital sign panels are not grouped (no blood pressure panel
+with components; systolic and diastolic are separate Observations). Encounter and
+medication references between resources (for example `Condition.encounter`) are not
+populated.
 
 ## Deterministic ids and upserts
 
@@ -325,6 +330,9 @@ Limits:
   recognised as Encounters by template but carries code 18776-5 shares its key with a Plan
   section in the same document, and entries without an id there can still share ids. This
   needs unusual or crafted input.
+- Only an entry's top-level clinical statement is looked at: encounters nested inside other
+  entries (for example act/entryRelationship) are not searched, neither for converting Plan of
+  Treatment nor for the duplicate check against Encounters.
 
 Each resource also carries:
 
