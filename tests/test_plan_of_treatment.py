@@ -1,4 +1,7 @@
-"""Plan of Treatment: Planned Encounters become ``Encounter`` resources with status ``planned``."""
+"""Plan of Treatment: Planned Encounters become ``Encounter`` resources.
+
+The status is ``planned`` unless the plan was called off or already happened.
+"""
 
 from __future__ import annotations
 
@@ -163,7 +166,11 @@ def test_planned_observation_and_procedure_not_converted():
         ("cancelled", "cancelled"),
         ("aborted", "cancelled"),
         ("nullified", "entered-in-error"),
-        ("completed", "planned"),
+        ("completed", "finished"),
+        # Pins: every other status keeps the planned mapping.
+        ("active", "planned"),
+        ("held", "planned"),
+        ("suspended", "planned"),
         ("new", "planned"),
         (None, "planned"),
     ],

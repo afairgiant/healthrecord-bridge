@@ -1,4 +1,7 @@
-"""Plan of Treatment section (LOINC 18776-5): Planned Encounters to ``Encounter`` ``planned``."""
+"""Plan of Treatment section (LOINC 18776-5): Planned Encounters to ``Encounter``.
+
+The status is ``planned`` unless the plan was called off or already happened.
+"""
 
 from __future__ import annotations
 
@@ -35,15 +38,17 @@ def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> 
             sr.skipped.append(SkippedEntry("also in Encounters section", ordinal))
             continue
         # A code-less section gets the same key the report uses, never the "" of an Encounters one.
-        out.append(_encounter(ctx, stmt, section.code or _PLAN_CODE, status=_planned_status(stmt)))
+        out.append(_encounter(ctx, stmt, section.code or _PLAN_CODE, status=_plan_status(stmt)))
     return out
 
 
-def _planned_status(enc: etree._Element) -> str:
-    """FHIR status for a planned encounter: ``planned`` unless the plan was called off."""
+def _plan_status(enc: etree._Element) -> str:
+    """FHIR status: ``planned`` unless the plan was called off or already happened."""
     code = status_code(enc)
     if code in {"cancelled", "aborted"}:
         return "cancelled"
     if code == "nullified":
         return "entered-in-error"
+    if code == "completed":
+        return "finished"
     return "planned"

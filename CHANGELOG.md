@@ -11,7 +11,8 @@ All notable changes to this project are recorded here. The format follows
 - Plan of Treatment (LOINC 18776-5) is converted: each Planned Encounter (an `encounter`
   entry in one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as one of
   MyChart's upcoming appointments) becomes an `Encounter` with status `planned`
-  (`cancelled` for a cancelled or aborted statusCode, `entered-in-error` for nullified).
+  (`cancelled` for a cancelled or aborted statusCode, `entered-in-error` for nullified,
+  `finished` for completed).
   Other Plan entries and encounters in any other mood are counted in the new
   `SectionReport.not_converted` (shown as `not converted N` in `report.format()` when
   non-zero, and present with 0 in every section of `to_dict()`); entries that share their
