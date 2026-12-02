@@ -328,14 +328,14 @@ Limits:
   keys in the second.
 - A Patient or custodian Organization without an id is still keyed by the document.
 - A planned encounter from Plan of Treatment and a finished one from Encounters that carry
-  the same CDA id get the same resource id. When they are converted together (one `convert` or
-  `convert_many` call, including the files of an XDM zip), the Encounters copy is kept whatever
-  the order of the inputs or the statuses. Two Plan of Treatment copies of the same appointment
-  keep the later input's (input order; filename order inside a zip, which may be the older
-  document), except that a planned or cancelled copy never replaces a finished one. Two
-  Encounters copies keep the later input's. Bundles from separate conversions, upserted by id or
-  merged with plain `merge_bundles`, still keep whichever is written last, so convert all the
-  exports of a patient in one `convert_many` call.
+  the same first CDA id get the same resource id. When they are converted together (one
+  `convert` or `convert_many` call, including the files of an XDM zip), the Encounters copy is
+  kept whatever the order of the inputs or the statuses. Two Plan of Treatment copies of the
+  same appointment keep the later input's (input order; filename order inside a zip, which may
+  be the older document), except that a planned or cancelled copy never replaces a finished
+  one. Two Encounters copies keep the later input's. Bundles from separate conversions,
+  upserted by id or merged with plain `merge_bundles`, still keep whichever is written last, so
+  convert all the exports of a patient in one `convert_many` call.
 - A planned encounter without a CDA id is keyed by its section, code and time, so a
   rescheduled appointment arrives as a new resource, and one that was cancelled and then simply
   left out of newer documents (not marked cancelled) stays `planned` from the older document.
@@ -343,8 +343,8 @@ Limits:
   id of an Encounters entry. A root-only id (no extension) shared by unrelated entries can
   cause such a skip. Sections are keyed by their own code, so a section that is recognised as
   Encounters by template but carries code 18776-5 shares its key with a Plan section in the
-  same document, and entries without an id there can still share ids. This needs unusual or
-  crafted input.
+  same document, and entries without an id there can still share ids; the Encounters copy is
+  kept. This needs unusual or crafted input.
 - Across documents, copies are matched only through the resource id, which is derived from the
   first CDA id: a Plan entry whose first id differs but whose other ids match an Encounters
   entry in another document still gives a second Encounter (pinned by
