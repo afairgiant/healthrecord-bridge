@@ -190,6 +190,43 @@ def test_missing_mood_is_not_converted():
     assert sr.not_converted == 1
 
 
+def not_converted_count(sr) -> int:
+    """How many entries the section counted as not converted (Task 5 changes this once)."""
+    return sr.not_converted
+
+
+@pytest.mark.parametrize("mood", ["GOL", "DEF", "RSK", "EXPEC", "EVN.CRT", "XYZ"])
+def test_non_planned_mood_is_not_converted(mood):
+    bundle, report = convert_sections(section(entries=enc(mood)))
+    assert encounters_of(bundle) == []
+    sr = report.documents[0].section("Plan of Treatment")
+    assert sr.skipped == []
+    assert not_converted_count(sr) == 1
+
+
+def test_whitespace_only_mood_is_not_converted():
+    """Pins: attr() turns a whitespace-only moodCode into None, so mood() gives EVN."""
+    bundle, report = convert_sections(section(entries=enc("   ")))
+    assert encounters_of(bundle) == []
+    sr = report.documents[0].section("Plan of Treatment")
+    assert not_converted_count(sr) == 1
+
+
+def test_padded_planned_mood_is_converted():
+    """Pins: attr() strips whitespace, so moodCode=" APT" reads as APT and is converted."""
+    bundle, report = convert_sections(section(entries=enc(" APT")))
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "planned"
+    assert not_converted_count(report.documents[0].section("Plan of Treatment")) == 0
+
+
+def test_lowercase_planned_mood_is_converted():
+    """Pins: mood() upper-cases, so moodCode="apt" is the planned mood APT."""
+    bundle, _ = convert_sections(section(entries=enc("apt")))
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "planned"
+
+
 def test_lowercase_mood():
     bundle, report = convert_sections(section(entries=enc("evn")))
     assert encounters_of(bundle) == []

@@ -12,6 +12,9 @@ from ._shared import entries
 from .encounters import _encounter
 
 _PLAN_CODE = "18776-5"
+# C-CDA R2.1 Planned Encounter V2 (2.16.840.1.113883.10.20.22.4.40); Planned moodCode value set
+# 2.16.840.1.113883.11.20.9.23.
+_PLANNED_MOODS = frozenset({"INT", "ARQ", "PRMS", "PRP", "RQO", "APT"})
 
 
 def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> list[dict]:
@@ -24,7 +27,7 @@ def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> 
         if local_name(stmt) != "encounter":
             sr.not_converted += 1
             continue
-        if mood(stmt) == "EVN":
+        if mood(stmt) not in _PLANNED_MOODS:
             sr.not_converted += 1
             continue
         ids = ctx.ids_of(stmt)

@@ -200,7 +200,8 @@ and so on) are reduced to "Narrative removed." with "Removed" in place of their 
 and hashed codes; sections the converter does not recognise get the same treatment and are
 listed in the report under `unrecognized_sections`. Plan of Treatment is converted (see
 below) but the synthesizer still blanks its entries the same way. Converting synthesized output
-therefore gives a planned `Encounter` whose type is a placeholder ("Removed") code.
+therefore gives, for each encounter in a planned mood, a planned `Encounter` whose type is a
+placeholder ("Removed") code; encounters in other moods give nothing.
 
 All choices come from a generator seeded with `--seed`, so the same seed gives
 byte-identical output; without a seed a random one is used and printed. The seed is a
@@ -251,7 +252,7 @@ The converter locates sections by LOINC `section/code` or by `templateId`; eithe
 | Problems | 11450-4 | `Condition` (SNOMED and ICD-10-CM codes, onset, abatement, clinicalStatus, category problem-list-item) |
 | Procedures | 47519-4 | `Procedure` (code, status, performed date or period, body site, performer) |
 | Encounters | 46240-8 | `Encounter` (class derived from the type code, type, period, participants, location display, reason, discharge disposition) |
-| Plan of Treatment | 18776-5 | `Encounter` with status `planned` for each Planned Encounter (any `encounter` entry whose moodCode is not EVN, such as an upcoming appointment: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, anything else `planned`. Other entries and event-mood encounters are counted as *not converted*; encounters whose first id is also the first id of an encounter in an Encounters section of the same document are skipped |
+| Plan of Treatment | 18776-5 | `Encounter` with status `planned` for each Planned Encounter (any `encounter` entry whose moodCode is one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as an upcoming appointment; mapped: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, anything else `planned`. Other entries and encounters in any other mood are counted as *not converted*; encounters whose first id is also the first id of an encounter in an Encounters section of the same document are skipped |
 | Vital Signs | 8716-3 | One `Observation` per organizer component (category vital-signs, LOINC code, UCUM quantity, effective time) |
 | Results | 30954-2 | `DiagnosticReport` per organizer plus one `Observation` per component (category laboratory; quantity, string, coded or range values; reference ranges; interpretation) |
 | Immunizations | 11369-6 | `Immunization` (CVX code, occurrence date, completed or not-done with reason, lot number, manufacturer, route, site, dose, performer) |
