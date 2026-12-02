@@ -60,7 +60,9 @@ DOC0001.XML (document id 1.2.840.114350.1.13.999.2.7.8.688883.9999:CCD-2024-0000
   resources: AllergyIntolerance 2, Condition 2, DiagnosticReport 1, ...
 ```
 
-The `not converted` column appears on a section's line only when it is not zero.
+The `not converted` column appears on a section's line only when it is not zero. Below the
+skipped reasons, each distinct not-converted reason is listed as
+`not converted: N x <reason>`, for example `not converted: 2 x observation entry`.
 
 ## Library
 
@@ -271,16 +273,16 @@ name, the narrative text it references (`<reference value="#id"/>`) is carried i
 
 Plan of Treatment (only its Planned Encounters are converted; planned procedures,
 observations, medications, supplies, goals and instructions are not, and they are counted
-under `not converted` on the section's report line, `SectionReport.not_converted`;
-`skipped` is kept for malformed entries and for planned encounters dropped because the
-Encounters section already has them), Imaging Studies and the DICOM catalog, Functional
-Status, Mental Status, Family History, Medical Equipment, Payers, Advance Directives,
-Goals, Health Concerns, Care Team, notes sections, and any other section not in the table.
-The other sections are counted and listed in the report with their entry counts so you can
-see what is being left behind. Vital sign panels are not grouped (no blood pressure panel
-with components; systolic and diastolic are separate Observations). Encounter and
-medication references between resources (for example `Condition.encounter`) are not
-populated.
+under `not converted` on the section's report line; `SectionReport.not_converted` lists a
+reason and position for each, like `skipped`; `skipped` is kept for malformed entries and
+for planned encounters dropped because the Encounters section already has them), Imaging
+Studies and the DICOM catalog, Functional Status, Mental Status, Family History, Medical
+Equipment, Payers, Advance Directives, Goals, Health Concerns, Care Team, notes sections, and
+any other section not in the table. The other sections are counted and listed in the report
+with their entry counts so you can see what is being left behind. Vital sign panels are not
+grouped (no blood pressure panel with components; systolic and diastolic are separate
+Observations). Encounter and medication references between resources (for example
+`Condition.encounter`) are not populated.
 
 ## Deterministic ids and upserts
 
