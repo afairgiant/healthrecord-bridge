@@ -12,7 +12,7 @@ import json
 import pytest
 
 from conftest import by_type
-from healthrecord_bridge.ccda import convert_bytes, sections
+from healthrecord_bridge.ccda import convert_bytes, convert_many, sections
 from healthrecord_bridge.ccda.context import Context
 from healthrecord_bridge.ccda.ids import CdaId, content_id, fallback_id, resource_id
 
@@ -25,7 +25,7 @@ ENCOUNTERS_TEMPLATE_V1 = "2.16.840.1.113883.10.20.22.2.22.1"
 DOCUMENT = """<?xml version="1.0" encoding="UTF-8"?>
 <ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <templateId root="2.16.840.1.113883.10.20.22.1.2"/>
-  <id root="1.2.3.4" extension="DOC-1"/>
+  <id root="1.2.3.4" extension="{doc}"/>
   <code code="34133-9" codeSystem="2.16.840.1.113883.6.1"/>
   <title>Snippet</title>
   <effectiveTime value="20260301"/>
@@ -58,9 +58,13 @@ def section(
     return f"<component><section{attrs}>{tpl}{cod}{entries}</section></component>"
 
 
+def document(*secs: str, doc: str = "DOC-1") -> str:
+    """The document text with ``secs`` as its sections and ``doc`` as its document id."""
+    return DOCUMENT.format(sections="".join(secs), doc=doc)
+
+
 def convert_sections(*secs: str):
-    data = DOCUMENT.format(sections="".join(secs)).encode("utf-8")
-    return convert_bytes(data, "snippet.xml")
+    return convert_bytes(document(*secs).encode("utf-8"), "snippet.xml")
 
 
 def cda_id(root: str, ext: str | None = None) -> str:
@@ -68,6 +72,24 @@ def cda_id(root: str, ext: str | None = None) -> str:
 
 
 NULL_ID = '<id nullFlavor="NI"/>'
+
+ALLOWED_ENCOUNTER_KEYS = frozenset(
+    {
+        "resourceType",
+        "id",
+        "meta",
+        "status",
+        "identifier",
+        "type",
+        "class",
+        "subject",
+        "period",
+        "participant",
+        "reasonCode",
+        "location",
+        "hospitalization",
+    }
+)
 
 
 def enc(
@@ -612,22 +634,7 @@ def test_no_new_fields_leak():
         section(entries=enc(ids=(cda_id("9.9", "SECRET-APT-77"),), extra=extra) + other)
     )
     (e,) = encounters_of(bundle)
-    allowed = {
-        "resourceType",
-        "id",
-        "meta",
-        "status",
-        "identifier",
-        "type",
-        "class",
-        "subject",
-        "period",
-        "participant",
-        "reasonCode",
-        "location",
-        "hospitalization",
-    }
-    assert set(e) <= allowed
+    assert set(e) <= ALLOWED_ENCOUNTER_KEYS
     shown = report.format() + json.dumps(report.to_dict())
     for secret in (
         "SECRET-APT-77",
@@ -645,3 +652,74 @@ def test_no_new_fields_leak():
     dumped = json.dumps(bundle)
     assert "tel:+1-555-0100" not in dumped
     assert "1 Test Street" not in dumped
+
+
+def _timed(low: str, high: str) -> str:
+    return f'<effectiveTime><low value="{low}"/><high value="{high}"/></effectiveTime>'
+
+
+def _within_document(*, encounters_first: bool):
+    """One document: an Encounters-by-template section and a Plan section, both coded 18776-5.
+
+    Each holds an id-less encounter with the same code and start, so they get one id; the end
+    time tells the two copies apart.
+    """
+    from_encounters = enc(
+        "EVN", status="completed", time=_timed("20270115093000-0500", "20270115103000-0500")
+    )
+    from_plan = enc(
+        "APT", status="active", time=_timed("20270115093000-0500", "20270115113000-0500")
+    )
+    encounters_section = section(PLAN, from_encounters, template=ENCOUNTERS_TEMPLATE)
+    plan_section = section(PLAN, from_plan)
+    secs = (
+        (encounters_section, plan_section)
+        if encounters_first
+        else (plan_section, encounters_section)
+    )
+    bundle, _ = convert_sections(*secs)
+    return bundle
+
+
+def test_within_document_encounters_copy_wins_enc_first():
+    bundle = _within_document(encounters_first=True)
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "finished"
+    assert e["period"]["end"] == "2027-01-15T10:30:00-05:00"
+
+
+def test_within_document_encounters_copy_wins_plan_first():
+    """Pins: a later Encounters copy already replaced an earlier Plan copy of the same id."""
+    bundle = _within_document(encounters_first=False)
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "finished"
+    assert e["period"]["end"] == "2027-01-15T10:30:00-05:00"
+
+
+def test_encounters_copy_in_same_document_shields_key_from_later_plan_copy(tmp_path):
+    """Document A holds both copies under one id-less key, document B only the Plan copy.
+
+    The Encounters copy survives A's own merge, so the Plan copy from B must not replace it.
+    """
+    from_encounters = enc(
+        "EVN", status="completed", time=_timed("20270115093000-0500", "20270115103000-0500")
+    )
+    a_plan = enc("APT", status="active", time=_timed("20270115093000-0500", "20270115113000-0500"))
+    b_plan = enc(
+        "APT", status="completed", time=_timed("20270115093000-0500", "20270115123000-0500")
+    )
+    doc_a = document(
+        section(PLAN, from_encounters, template=ENCOUNTERS_TEMPLATE),
+        section(PLAN, a_plan),
+        doc="DOC-A",
+    )
+    doc_b = document(section(PLAN, b_plan), doc="DOC-B")
+    path_a = tmp_path / "a.xml"
+    path_b = tmp_path / "b.xml"
+    path_a.write_text(doc_a, encoding="utf-8")
+    path_b.write_text(doc_b, encoding="utf-8")
+    bundle, _ = convert_many([path_a, path_b])
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "finished"
+    assert e["period"]["end"] == "2027-01-15T10:30:00-05:00"
+    assert e["meta"]["source"].endswith(":DOC-A")

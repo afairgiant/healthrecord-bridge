@@ -39,7 +39,9 @@ hrb ccda2fhir MyChart_Export.zip -o bundle.json --report report.json
 
 `INPUT` is any `.xml` or `.zip`. Without `-o` the bundle goes to stdout. The conversion
 report is printed to stderr (silence it with `-q`). When several inputs produce the same
-resource (for example the same Patient in two exports) the later input wins.
+resource (for example the same Patient in two exports) the later input wins, except that an
+`Encounter` from Plan of Treatment never replaces one from an Encounters section, and between
+two Plan of Treatment copies a planned or cancelled one never replaces a finished one.
 
 Timestamps in some exports carry a time of day but no UTC offset. FHIR does not allow that,
 so such values are truncated to a date and the report tells you how many were affected. If
@@ -77,6 +79,10 @@ print(report.format())
 for entry in bundle["entry"]:
     print(entry["resource"]["resourceType"], entry["resource"]["id"])
 ```
+
+Across documents, the rules that a Plan of Treatment `Encounter` never replaces one from an
+Encounters section, and that a planned or cancelled Plan of Treatment copy never replaces a
+finished one, are applied by `convert` and `convert_many`; `merge_bundles` keeps later-wins.
 
 Other entry points:
 
@@ -322,10 +328,14 @@ Limits:
   keys in the second.
 - A Patient or custodian Organization without an id is still keyed by the document.
 - A planned encounter from Plan of Treatment and a finished one from Encounters that carry
-  the same CDA id get the same resource id, so merging several documents (`convert_many`, or
-  the files of an XDM zip) keeps whichever comes later in input order: an older document given
-  last can bring back a time from before a reschedule, or a planned status for a visit that
-  has since happened. Order inputs oldest first.
+  the same CDA id get the same resource id. When they are converted together (one `convert` or
+  `convert_many` call, including the files of an XDM zip), the Encounters copy is kept whatever
+  the order of the inputs or the statuses. Two Plan of Treatment copies of the same appointment
+  keep the later input's (input order; filename order inside a zip, which may be the older
+  document), except that a planned or cancelled copy never replaces a finished one. Two
+  Encounters copies keep the later input's. Bundles from separate conversions, upserted by id or
+  merged with plain `merge_bundles`, still keep whichever is written last, so convert all the
+  exports of a patient in one `convert_many` call.
 - A planned encounter without a CDA id is keyed by its section, code and time, so a
   rescheduled appointment arrives as a new resource, and one that was cancelled and then simply
   left out of newer documents (not marked cancelled) stays `planned` from the older document.

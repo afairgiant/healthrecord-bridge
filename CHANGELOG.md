@@ -25,9 +25,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
-- When several documents are merged, a planned copy of an encounter from Plan of Treatment
-  can now replace a finished copy with the same id if its document comes later (input or
-  filename order); before, Plan of Treatment produced nothing.
+- When several documents are converted together (one `convert` or `convert_many` call,
+  including the files of an XDM zip), an Encounter from Plan of Treatment never replaces one
+  from an Encounters section with the same resource id, whatever their statuses. Between two
+  Plan of Treatment copies the later input wins (filename order inside a zip), except that a
+  planned or cancelled copy never replaces a finished one. Bundles from separate conversions
+  merged with `merge_bundles` or upserted by id still keep the last one written.
 - A Plan of Treatment section, even with no entries, is now listed under
   `DocumentReport.sections`, not `unknown_sections` (this changes `report.format()` and
   `to_dict()`); for a Plan section with no `<code>`, the synthesizer's `entries_replaced` key

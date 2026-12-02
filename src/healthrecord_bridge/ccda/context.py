@@ -159,8 +159,8 @@ class Context:
         """Give every resource from ``new_resource`` its final id and rewrite references.
 
         Call it once the sections are mapped, before anything else references them. Two
-        resources can end up with one id (the same entry repeated); merge them with
-        ``fhir.bundle.dedupe``.
+        resources can end up with one id (the same entry repeated); ``convert_document`` merges
+        them, and ``convert_many`` merges across documents.
 
         The ids are worked out from everything the document produced, so none depends on
         an entry's position:
