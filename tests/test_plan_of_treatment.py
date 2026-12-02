@@ -252,6 +252,14 @@ def test_non_planned_mood_is_not_converted(mood, reason):
     assert not_converted_of(sr) == [(reason, 0)]
 
 
+def test_non_planned_encounter_records_its_entry_position():
+    """Pins: the ordinal is the entry's zero-based position, not a constant."""
+    bundle, report = convert_sections(section(entries=enc("INT") + enc("GOL")))
+    assert len(encounters_of(bundle)) == 1
+    sr = report.documents[0].section("Plan of Treatment")
+    assert not_converted_of(sr) == [("encounter in mood GOL", 1)]
+
+
 @pytest.mark.parametrize("mood", ["GOL.CRT", "XYZ"])
 def test_unlisted_mood_gives_fixed_reason(mood):
     """A mood outside the reportable set is never named in the report."""
@@ -445,6 +453,17 @@ def test_same_id_in_encounters_and_plan(
     assert e["status"] == "finished"
     assert e["id"] == expected_id
     assert [s.reason for s in sr.skipped] == [outcome]
+    assert sr.not_converted == []
+
+
+def test_duplicate_plan_entry_records_its_entry_position():
+    """Pins: the clash skip's ordinal is the entry's zero-based position, not a constant."""
+    plan = section(entries=enc(ids=(OTHER,)) + enc(ids=(SAME,)))
+    encs = section(ENCOUNTERS, finished(SAME))
+    bundle, report = convert_sections(encs, plan)
+    assert sorted(e["status"] for e in encounters_of(bundle)) == ["finished", "planned"]
+    sr = report.documents[0].section("Plan of Treatment")
+    assert [(s.reason, s.ordinal) for s in sr.skipped] == [(CLASH, 1)]
     assert sr.not_converted == []
 
 
