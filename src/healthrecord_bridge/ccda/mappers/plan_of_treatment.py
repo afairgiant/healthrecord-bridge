@@ -19,11 +19,9 @@ _PLAN_CODE = "18776-5"
 # C-CDA R2.1 Planned Encounter V2 (2.16.840.1.113883.10.20.22.4.40); Planned moodCode value set
 # 2.16.840.1.113883.11.20.9.23.
 _PLANNED_MOODS = frozenset({"INT", "ARQ", "PRMS", "PRP", "RQO", "APT"})
-# Moods a not-converted reason may name (the ones a Plan section realistically carries); any
-# other value is reported without being echoed.
-_REPORTABLE_MOODS = frozenset(
-    {"EVN", "GOL", "DEF", "RSK", "EXPEC", "EVN.CRT", "INT", "ARQ", "PRMS", "PRP", "RQO", "APT"}
-)
+# The non-planned moods a not-converted reason may name (planned moods are converted, so never
+# reach it); any other value is reported without being echoed.
+_REPORTABLE_MOODS = frozenset({"EVN", "GOL", "DEF", "RSK", "EXPEC", "EVN.CRT"})
 
 
 def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> list[dict]:
