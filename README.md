@@ -253,7 +253,7 @@ The converter locates sections by LOINC `section/code` or by `templateId`; eithe
 | Problems | 11450-4 | `Condition` (SNOMED and ICD-10-CM codes, onset, abatement, clinicalStatus, category problem-list-item) |
 | Procedures | 47519-4 | `Procedure` (code, status, performed date or period, body site, performer) |
 | Encounters | 46240-8 | `Encounter` (class derived from the type code, type, period, participants, location display, reason, discharge disposition) |
-| Plan of Treatment | 18776-5 | `Encounter` with status `planned` (`finished` once completed) for each Planned Encounter (any `encounter` entry whose moodCode is one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as an upcoming appointment; mapped: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, completed gives `finished`, anything else `planned`. Other entries and encounters in any other mood are counted as *not converted*; encounters whose first id is also the first id of an encounter in an Encounters section of the same document are skipped |
+| Plan of Treatment | 18776-5 | `Encounter` with status `planned` (`finished` once completed) for each Planned Encounter (any `encounter` entry whose moodCode is one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as an upcoming appointment; mapped: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, completed gives `finished`, anything else `planned`. Other entries and encounters in any other mood are counted as *not converted*; encounters any of whose ids is also an id of an encounter in an Encounters section of the same document are skipped |
 | Vital Signs | 8716-3 | One `Observation` per organizer component (category vital-signs, LOINC code, UCUM quantity, effective time) |
 | Results | 30954-2 | `DiagnosticReport` per organizer plus one `Observation` per component (category laboratory; quantity, string, coded or range values; reference ranges; interpretation) |
 | Immunizations | 11369-6 | `Immunization` (CVX code, occurrence date, completed or not-done with reason, lot number, manufacturer, route, site, dose, performer) |
@@ -327,11 +327,16 @@ Limits:
 - A planned encounter without a CDA id is keyed by its section, code and time, so a
   rescheduled appointment arrives as a new resource, and one that was cancelled and then simply
   left out of newer documents (not marked cancelled) stays `planned` from the older document.
-- Within one document, a Plan of Treatment encounter is skipped when its first id equals the
-  first id of an Encounters entry. Sections are keyed by their own code, so a section that is
-  recognised as Encounters by template but carries code 18776-5 shares its key with a Plan
-  section in the same document, and entries without an id there can still share ids. This
-  needs unusual or crafted input.
+- Within one document, a Plan of Treatment encounter is skipped when any of its ids equals an
+  id of an Encounters entry. A root-only id (no extension) shared by unrelated entries can
+  cause such a skip. Sections are keyed by their own code, so a section that is recognised as
+  Encounters by template but carries code 18776-5 shares its key with a Plan section in the
+  same document, and entries without an id there can still share ids. This needs unusual or
+  crafted input.
+- Across documents, copies are matched only through the resource id, which is derived from the
+  first CDA id: a Plan entry whose first id differs but whose other ids match an Encounters
+  entry in another document still gives a second Encounter (pinned by
+  `test_plan_extra_first_id_across_documents_pins_limit`).
 - Only an entry's top-level clinical statement is looked at: encounters nested inside other
   entries (for example act/entryRelationship) are not searched, neither for converting Plan of
   Treatment nor for the duplicate check against Encounters.

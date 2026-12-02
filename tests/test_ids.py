@@ -204,8 +204,15 @@ def test_entries_with_nothing_to_key_on_stay_within_their_document(tmp_path):
     ]
 
 
-def planned_encounter(ext: str | None, when: str = "20270115093000-0500") -> str:
-    ident = f'<id root="9.9" extension="{ext}"/>' if ext else ""
+def _ids(*exts: str) -> str:
+    return "".join(f'<id root="9.9" extension="{ext}"/>' for ext in exts)
+
+
+def planned_encounter(
+    ext: str | None, when: str = "20270115093000-0500", *, also: tuple[str, ...] = ()
+) -> str:
+    """A planned encounter; ``also`` adds further ids after ``ext``."""
+    ident = (_ids(ext) if ext else "") + _ids(*also)
     return (
         '<entry><encounter classCode="ENC" moodCode="APT">'
         f"{ident}"
@@ -214,10 +221,13 @@ def planned_encounter(ext: str | None, when: str = "20270115093000-0500") -> str
     )
 
 
-def finished_encounter(ext: str, when: str = "20270115093000-0500") -> str:
+def finished_encounter(
+    ext: str, when: str = "20270115093000-0500", *, also: tuple[str, ...] = ()
+) -> str:
+    """A finished encounter; ``also`` adds further ids after ``ext``."""
     return (
         '<entry><encounter classCode="ENC" moodCode="EVN">'
-        f'<id root="9.9" extension="{ext}"/>'
+        f"{_ids(ext, *also)}"
         '<code code="185389009" codeSystem="2.16.840.1.113883.6.96"/>'
         f'<statusCode code="completed"/><effectiveTime value="{when}"/></encounter></entry>'
     )
@@ -267,3 +277,20 @@ def test_finished_then_planned_across_documents(tmp_path):
     (enc,) = by_type(merged)["Encounter"]
     assert enc["id"] == resource_id("Encounter", CdaId("9.9", "APT-1"))
     assert enc["status"] == "planned"
+
+
+def test_plan_extra_first_id_across_documents_pins_limit(tmp_path):
+    """Pins a limit: across documents copies match only by resource id, derived from the first id.
+
+    The Plan entry (apptId, CSN-1) and the Encounters entry (CSN-1) share an id, but their first
+    ids differ, so they get different resource ids and both survive the merge.
+    """
+    done = write(tmp_path, "DOC-1", finished_encounter("CSN-1"), "46240-8")
+    plan = write(tmp_path, "DOC-2", planned_encounter("APPT-1", also=("CSN-1",)), "18776-5")
+    merged, _ = convert_many([done, plan])
+    encs = by_type(merged)["Encounter"]
+    assert sorted(e["status"] for e in encs) == ["finished", "planned"]
+    assert {e["id"] for e in encs} == {
+        resource_id("Encounter", CdaId("9.9", "CSN-1")),
+        resource_id("Encounter", CdaId("9.9", "APPT-1")),
+    }

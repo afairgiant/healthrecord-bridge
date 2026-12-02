@@ -34,7 +34,7 @@ def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> 
             sr.not_converted += 1
             continue
         ids = ctx.ids_of(stmt)
-        if ids and ids[0] in ctx.encounter_first_ids:
+        if any(i in ctx.encounter_ids for i in ids):
             sr.skipped.append(SkippedEntry("also in Encounters section", ordinal))
             continue
         # A code-less section gets the same key the report uses, never the "" of an Encounters one.

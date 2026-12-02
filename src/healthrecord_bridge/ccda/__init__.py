@@ -74,7 +74,7 @@ def convert_document(
         resources.append(custodian)
 
     sections = doc.sections()
-    ctx.encounter_first_ids = _encounter_first_ids(ctx, sections)
+    ctx.encounter_ids = _encounter_ids(ctx, sections)
     for section in sections:
         spec = find_spec(section)
         if spec is None:
@@ -120,8 +120,8 @@ def convert_document(
     return resources, report
 
 
-def _encounter_first_ids(ctx: Context, sections: list[Section]) -> frozenset[CdaId]:
-    """First CDA id of each encounter ``map_encounters`` would map, over all Encounters sections."""
+def _encounter_ids(ctx: Context, sections: list[Section]) -> frozenset[CdaId]:
+    """Every CDA id of each encounter ``map_encounters`` would map, over all Encounters sections."""
     found: set[CdaId] = set()
     for section in sections:
         spec = find_spec(section)
@@ -129,9 +129,7 @@ def _encounter_first_ids(ctx: Context, sections: list[Section]) -> frozenset[Cda
             continue
         for _ordinal, _entry, stmt in entries(section.element):
             if stmt is not None and local_name(stmt) == "encounter":
-                ids = ctx.ids_of(stmt)
-                if ids:
-                    found.add(ids[0])
+                found.update(ctx.ids_of(stmt))
     return frozenset(found)
 
 

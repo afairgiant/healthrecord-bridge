@@ -302,18 +302,26 @@ CLASH = "also in Encounters section"
 NOT_CONVERTED = object()
 
 
+SAME_ID = resource_id("Encounter", CdaId("9.9", "SAME"))
+OTHER_ID = resource_id("Encounter", CdaId("9.9", "OTHER"))
+
+
 @pytest.mark.parametrize(
-    ("plan_first", "plan_ids", "enc_ids", "plan_mood", "enc_by_template", "outcome"),
+    ("plan_first", "plan_ids", "enc_ids", "plan_mood", "enc_by_template", "outcome", "expected_id"),
     [
-        (True, (SAME,), (SAME,), "APT", False, CLASH),
-        (False, (SAME,), (SAME,), "APT", False, CLASH),
-        (False, (NULL_ID, SAME), (NULL_ID, SAME), "APT", False, CLASH),
-        (True, (NULL_ID, SAME), (NULL_ID, SAME), "APT", False, CLASH),
-        (False, (SAME,), (SAME,), "APT", True, CLASH),
-        (False, (SAME,), (SAME,), "EVN", False, NOT_CONVERTED),
-        (False, (NULL_ID, OTHER), (NULL_ID, SAME), "APT", False, None),
-        (False, (SAME, OTHER), (OTHER, SAME), "APT", False, None),
-        (False, (OTHER, SAME), (SAME,), "APT", False, None),
+        (True, (SAME,), (SAME,), "APT", False, CLASH, SAME_ID),
+        (False, (SAME,), (SAME,), "APT", False, CLASH, SAME_ID),
+        (False, (NULL_ID, SAME), (NULL_ID, SAME), "APT", False, CLASH, SAME_ID),
+        (True, (NULL_ID, SAME), (NULL_ID, SAME), "APT", False, CLASH, SAME_ID),
+        (False, (SAME,), (SAME,), "APT", True, CLASH, SAME_ID),
+        (False, (SAME,), (SAME,), "EVN", False, NOT_CONVERTED, None),
+        (False, (NULL_ID, OTHER), (NULL_ID, SAME), "APT", False, None, None),
+        # The Plan entry's first id is the Encounters entry's second id; any shared id is a clash.
+        (False, (SAME, OTHER), (OTHER, SAME), "APT", False, CLASH, OTHER_ID),
+        # The reviewer's case (maintainer review item 4): Plan (apptId, CSN-1), Encounters (CSN-1).
+        (False, (OTHER, SAME), (SAME,), "APT", False, CLASH, SAME_ID),
+        # Covers collecting the Encounters entry's non-first ids: only its second id matches.
+        (False, (SAME,), (OTHER, SAME), "APT", False, CLASH, OTHER_ID),
     ],
     ids=[
         "plan-before",
@@ -325,10 +333,11 @@ NOT_CONVERTED = object()
         "null-then-different",
         "plan-first-equals-second-only",
         "plan-second-equals-first",
+        "plan-only-id-is-encounters-second",
     ],
 )
 def test_same_id_in_encounters_and_plan(
-    plan_first, plan_ids, enc_ids, plan_mood, enc_by_template, outcome
+    plan_first, plan_ids, enc_ids, plan_mood, enc_by_template, outcome, expected_id
 ):
     plan = section(entries=enc(plan_mood, ids=plan_ids))
     if enc_by_template:
@@ -350,9 +359,25 @@ def test_same_id_in_encounters_and_plan(
         return
     (e,) = found
     assert e["status"] == "finished"
-    assert e["id"] == resource_id("Encounter", CdaId("9.9", "SAME"))
+    assert e["id"] == expected_id
     assert [s.reason for s in sr.skipped] == [outcome]
     assert sr.not_converted == 0
+
+
+def test_shared_root_only_id_skips_plan_entry():
+    """Documents an accepted limit: a root-only id (no extension) shared by unrelated entries skips.
+
+    The Plan entry's own first id differs; only its second id, a bare root, equals one of the
+    Encounters entry's ids, so the entry is taken for a copy of it.
+    """
+    root_only = '<id root="9.9.9"/>'
+    plan = section(entries=enc(ids=(OTHER, root_only)))
+    encs = section(ENCOUNTERS, finished(SAME, root_only))
+    bundle, report = convert_sections(encs, plan)
+    (e,) = encounters_of(bundle)
+    assert e["status"] == "finished"
+    sr = report.documents[0].section("Plan of Treatment")
+    assert [s.reason for s in sr.skipped] == [CLASH]
 
 
 def test_same_id_nested_in_act_is_not_a_clash():
@@ -417,7 +442,7 @@ def test_encounters_id_set_built_once(monkeypatch):
 
     def wrapper(ctx, sec, sr):
         if not recorded:
-            recorded.append(ctx.encounter_first_ids)
+            recorded.append(ctx.encounter_ids)
         return real(ctx, sec, sr)
 
     patched = tuple(

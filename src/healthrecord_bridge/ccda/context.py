@@ -31,8 +31,8 @@ class Context:
     invalid_timestamps: int = 0
     claims: list[_Claim] = field(default_factory=list)
     """Every resource made by ``new_resource``, for ``assign_ids`` to give its final id."""
-    encounter_first_ids: frozenset[CdaId] = frozenset()
-    """First CDA id of each encounter the Encounters sections hold, filled once per document."""
+    encounter_ids: frozenset[CdaId] = frozenset()
+    """Every CDA id of each encounter the Encounters sections hold, filled once per document."""
 
     # ---- codes and text ---------------------------------------------------------
 

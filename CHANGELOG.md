@@ -15,8 +15,8 @@ All notable changes to this project are recorded here. The format follows
   `finished` for completed).
   Other Plan entries and encounters in any other mood are counted in the new
   `SectionReport.not_converted` (shown as `not converted N` in `report.format()` when
-  non-zero, and present with 0 in every section of `to_dict()`); entries that share their
-  first id with an encounter in an Encounters section of the same document are skipped.
+  non-zero, and present with 0 in every section of `to_dict()`); entries that share any id
+  with an encounter in an Encounters section of the same document are skipped.
   The moodCode of the Encounters section (#27) is still ignored. The handwritten fixture
   gains one id in `expected_ids.json`.
 
