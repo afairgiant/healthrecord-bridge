@@ -39,7 +39,9 @@ hrb ccda2fhir MyChart_Export.zip -o bundle.json --report report.json
 
 `INPUT` is any `.xml` or `.zip`. Without `-o` the bundle goes to stdout. The conversion
 report is printed to stderr (silence it with `-q`). When several inputs produce the same
-resource (for example the same Patient in two exports) the later input wins.
+resource (for example the same Patient in two exports) the later input wins, except that an
+`Encounter` from Plan of Treatment never replaces one from an Encounters section, and between
+two Plan of Treatment copies a planned or cancelled one never replaces a finished one.
 
 Timestamps in some exports carry a time of day but no UTC offset. FHIR does not allow that,
 so such values are truncated to a date and the report tells you how many were affected. If
@@ -50,16 +52,19 @@ Report output looks like this:
 
 ```
 DOC0001.XML (document id 1.2.840.114350.1.13.999.2.7.8.688883.9999:CCD-2024-000042)
-  Allergies       entries    2  resources    2  skipped   0
-  Medications     entries    3  resources    2  skipped   1
-                    1 x act without substanceAdministration
-  Problems        entries    2  resources    2  skipped   0
+  Allergies          entries    2  resources    2  skipped   0
+  Medications        entries    3  resources    2  skipped   1
+                       1 x act without substanceAdministration
+  Problems           entries    2  resources    2  skipped   0
   ...
-  not mapped in this version:
-    18776-5    Plan of Treatment (1 entries)
+  Plan of Treatment  entries    1  resources    1  skipped   0
   code systems emitted as urn:oid: 1.2.840.114350.1.13.999.2.7.2.698288
   resources: AllergyIntolerance 2, Condition 2, DiagnosticReport 1, ...
 ```
+
+The `not converted` column appears on a section's line only when it is not zero. Below the
+skipped reasons, each distinct not-converted reason is listed as
+`not converted: N x <reason>`, for example `not converted: 2 x observation entry`.
 
 ## Library
 
@@ -74,6 +79,10 @@ print(report.format())
 for entry in bundle["entry"]:
     print(entry["resource"]["resourceType"], entry["resource"]["id"])
 ```
+
+Across documents, the rules that a Plan of Treatment `Encounter` never replaces one from an
+Encounters section, and that a planned or cancelled Plan of Treatment copy never replaces a
+finished one, are applied by `convert` and `convert_many`; `merge_bundles` keeps later-wins.
 
 Other entry points:
 
@@ -194,10 +203,14 @@ reference range and interpretation are rewritten to match), vital sign values (p
 with a constant height and a weight that stays within a small band), smoking status (always
 "Never smoker"), and every free-text field. Each section's narrative is rebuilt as a plain
 table with one row per entry, keeping the `ID` attributes that entries point at.
-Text-only sections (plan of care, notes, history of present illness, payers, family history
+Text-only sections (notes, history of present illness, payers, family history
 and so on) are reduced to "Narrative removed." with "Removed" in place of their entry text
 and hashed codes; sections the converter does not recognise get the same treatment and are
-listed in the report under `unrecognized_sections`.
+listed in the report under `unrecognized_sections`. Plan of Treatment is converted (see
+below) but the synthesizer still blanks its entries the same way. Converting synthesized output
+therefore gives, for each encounter in a planned mood, an `Encounter` (`planned` unless its
+statusCode says otherwise) whose type is a placeholder ("Removed") code; encounters in other
+moods give nothing.
 
 All choices come from a generator seeded with `--seed`, so the same seed gives
 byte-identical output; without a seed a random one is used and printed. The seed is a
@@ -248,6 +261,7 @@ The converter locates sections by LOINC `section/code` or by `templateId`; eithe
 | Problems | 11450-4 | `Condition` (SNOMED and ICD-10-CM codes, onset, abatement, clinicalStatus, category problem-list-item) |
 | Procedures | 47519-4 | `Procedure` (code, status, performed date or period, body site, performer) |
 | Encounters | 46240-8 | `Encounter` (class derived from the type code, type, period, participants, location display, reason, discharge disposition) |
+| Plan of Treatment | 18776-5 | `Encounter` with status `planned` (`finished` once completed) for each Planned Encounter (any `encounter` entry whose moodCode is one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as an upcoming appointment; mapped: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, completed gives `finished`, anything else `planned`. Other entries and encounters in any other mood are counted as *not converted*; encounters any of whose ids is also an id of an encounter in an Encounters section of the same document are skipped |
 | Vital Signs | 8716-3 | One `Observation` per organizer component (category vital-signs, LOINC code, UCUM quantity, effective time) |
 | Results | 30954-2 | `DiagnosticReport` per organizer plus one `Observation` per component (category laboratory; quantity, string, coded or range values; reference ranges; interpretation) |
 | Immunizations | 11369-6 | `Immunization` (CVX code, occurrence date, completed or not-done with reason, lot number, manufacturer, route, site, dose, performer) |
@@ -263,12 +277,17 @@ name, the narrative text it references (`<reference value="#id"/>`) is carried i
 
 ### Not mapped yet
 
-Plan of Treatment, Imaging Studies and the DICOM catalog, Functional Status, Mental Status,
-Family History, Medical Equipment, Payers, Advance Directives, Goals, Health Concerns, Care
-Team, notes sections, and any other section not in the table. These are counted and listed
-in the report with their entry counts so you can see what is being left behind. Vital sign
-panels are not grouped (no blood pressure panel with components; systolic and diastolic are
-separate Observations). Encounter and medication references between resources (for example
+Plan of Treatment (only its Planned Encounters are converted; planned procedures,
+observations, medications, supplies, goals and instructions are not, and they are counted
+under `not converted` on the section's report line; `SectionReport.not_converted` lists a
+reason and position for each, like `skipped`; `skipped` is kept for malformed entries and
+for planned encounters dropped because the Encounters section already has them), Imaging
+Studies and the DICOM catalog, Functional Status, Mental Status, Family History, Medical
+Equipment, Payers, Advance Directives, Goals, Health Concerns, Care Team, notes sections, and
+any other section not in the table. The other sections are counted and listed in the report
+with their entry counts so you can see what is being left behind. Vital sign panels are not
+grouped (no blood pressure panel with components; systolic and diastolic are separate
+Observations). Encounter and medication references between resources (for example
 `Condition.encounter`) are not populated.
 
 ## Deterministic ids and upserts
@@ -308,6 +327,31 @@ Limits:
   act that gains a second problem observation) gets the plain id in the first and content
   keys in the second.
 - A Patient or custodian Organization without an id is still keyed by the document.
+- A planned encounter from Plan of Treatment and a finished one from Encounters that carry
+  the same first CDA id get the same resource id. When they are converted together (one
+  `convert` or `convert_many` call, including the files of an XDM zip), the Encounters copy is
+  kept whatever the order of the inputs or the statuses. Two Plan of Treatment copies of the
+  same appointment keep the later input's (input order; filename order inside a zip, which may
+  be the older document), except that a planned or cancelled copy never replaces a finished
+  one. Two Encounters copies keep the later input's. Bundles from separate conversions,
+  upserted by id or merged with plain `merge_bundles`, still keep whichever is written last, so
+  convert all the exports of a patient in one `convert_many` call.
+- A planned encounter without a CDA id is keyed by its section, code and time, so a
+  rescheduled appointment arrives as a new resource, and one that was cancelled and then simply
+  left out of newer documents (not marked cancelled) stays `planned` from the older document.
+- Within one document, a Plan of Treatment encounter is skipped when any of its ids equals an
+  id of an Encounters entry. A root-only id (no extension) shared by unrelated entries can
+  cause such a skip. Sections are keyed by their own code, so a section that is recognised as
+  Encounters by template but carries code 18776-5 shares its key with a Plan section in the
+  same document, and entries without an id there can still share ids; the Encounters copy is
+  kept. This needs unusual or crafted input.
+- Across documents, copies are matched only through the resource id, which is derived from the
+  first CDA id: a Plan entry whose first id differs but whose other ids match an Encounters
+  entry in another document still gives a second Encounter (pinned by
+  `test_plan_extra_first_id_across_documents_pins_limit`).
+- Only an entry's top-level clinical statement is looked at: encounters nested inside other
+  entries (for example act/entryRelationship) are not searched, neither for converting Plan of
+  Treatment nor for the duplicate check against Encounters.
 
 Each resource also carries:
 

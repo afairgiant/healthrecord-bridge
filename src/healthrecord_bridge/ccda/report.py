@@ -26,6 +26,10 @@ class SectionReport:
     skipped: list[SkippedEntry] = field(default_factory=list)
     null_flavor: str | None = None
     """Set when the section itself is marked ``nullFlavor`` (for example "no known allergies")."""
+    not_converted: list[SkippedEntry] = field(default_factory=list)
+    """Entries of a kind this version does not convert (for example planned observations in
+    Plan of Treatment), each with a reason and its position; currently set only by Plan of
+    Treatment. Unlike ``skipped``, this is not a problem with the entry."""
 
 
 @dataclass(slots=True)
@@ -88,13 +92,17 @@ class ConversionReport:
             width = max((len(s.name) for s in d.sections), default=10)
             for s in d.sections:
                 flag = f"  [section nullFlavor={s.null_flavor}]" if s.null_flavor else ""
+                nc = f"  not converted {len(s.not_converted):>3}" if s.not_converted else ""
                 lines.append(
                     f"  {s.name:<{width}}  entries {s.entries_seen:>4}  "
-                    f"resources {s.resources_produced:>4}  skipped {len(s.skipped):>3}{flag}"
+                    f"resources {s.resources_produced:>4}  skipped {len(s.skipped):>3}{nc}{flag}"
                 )
                 reasons = Counter(k.reason for k in s.skipped)
                 for reason, n in reasons.most_common():
                     lines.append(f"  {'':<{width}}    {n} x {reason}")
+                not_converted_reasons = Counter(k.reason for k in s.not_converted)
+                for reason, n in not_converted_reasons.most_common():
+                    lines.append(f"  {'':<{width}}    not converted: {n} x {reason}")
             if d.unknown_sections:
                 lines.append("  not mapped in this version:")
                 for u in d.unknown_sections:

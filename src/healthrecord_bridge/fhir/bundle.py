@@ -20,7 +20,8 @@ def merge_bundles(bundles: list[dict]) -> dict:
     """Merge collection Bundles, deduplicating by (resourceType, id); later entries win.
 
     Order is first-seen order, so a resource replaced by a later document keeps
-    its original position in the output.
+    its original position in the output. ``ccda.convert_many`` applies the Plan of Treatment
+    rule for Encounters; this function keeps plain later-wins.
     """
     return make_bundle(dedupe([e["resource"] for b in bundles for e in b.get("entry", [])]))
 

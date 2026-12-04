@@ -70,10 +70,13 @@ def map_encounters(ctx: Context, section: Section, sr: SectionReport) -> list[di
     return out
 
 
-def _encounter(ctx: Context, enc: etree._Element, section_code: str | None) -> dict:
+def _encounter(
+    ctx: Context, enc: etree._Element, section_code: str | None, *, status: str | None = None
+) -> dict:
+    """Build an ``Encounter``; ``status`` overrides the one taken from ``statusCode``."""
     type_cc = ctx.concept(child(enc, "code"))
     res = ctx.new_resource("Encounter", enc, section_code, what=type_cc)
-    res["status"] = _STATUS.get(status_code(enc) or "completed", "finished")
+    res["status"] = status or _STATUS.get(status_code(enc) or "completed", "finished")
     cls = _encounter_class(type_cc)
     res["class"] = {"system": V3_ACT_CODE, "code": cls, "display": _CLASS_DISPLAY.get(cls, cls)}
     if type_cc:

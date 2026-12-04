@@ -6,6 +6,37 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Plan of Treatment (LOINC 18776-5) is converted: each Planned Encounter (an `encounter`
+  entry in one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as one of
+  MyChart's upcoming appointments) becomes an `Encounter` with status `planned`
+  (`cancelled` for a cancelled or aborted statusCode, `entered-in-error` for nullified,
+  `finished` for completed).
+  Other Plan entries and encounters in any other mood are counted in the new
+  `SectionReport.not_converted` (shown as `not converted N` in `report.format()` when
+  non-zero, and present in every section of `to_dict()`, as an empty list when there are
+  none). Like `skipped`, `not_converted` lists a reason and position per entry, with a fixed
+  reason such as `observation entry` or `encounter in mood EVN` (never text from the
+  document). Entries that share any id with an encounter in an Encounters section of the
+  same document are skipped.
+  The moodCode of the Encounters section (#27) is still ignored. The handwritten fixture
+  gains one id in `expected_ids.json`.
+
+### Changed
+
+- When several documents are converted together (one `convert` or `convert_many` call,
+  including the files of an XDM zip), an Encounter from Plan of Treatment never replaces one
+  from an Encounters section with the same resource id, whatever their statuses. Between two
+  Plan of Treatment copies the later input wins (filename order inside a zip), except that a
+  planned or cancelled copy never replaces a finished one. Bundles from separate conversions
+  merged with `merge_bundles` or upserted by id still keep the last one written.
+- A Plan of Treatment section, even with no entries, is now listed under
+  `DocumentReport.sections`, not `unknown_sections` (this changes `report.format()` and
+  `to_dict()`); for a Plan section with no `<code>`, the synthesizer's `entries_replaced` key
+  is now `18776-5` instead of its title (such a section is still listed under the synthesizer
+  report's `unrecognized_sections`, as before).
+
 ## [0.3.0] - 2026-11-17
 
 ### Changed
