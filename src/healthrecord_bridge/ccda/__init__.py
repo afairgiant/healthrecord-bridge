@@ -65,10 +65,10 @@ def convert_document(
     offset, and the report notes how many were truncated.
 
     Within one document an Encounter from an Encounters section always wins over a Plan of
-    Treatment copy with the same id, and between two Plan copies a planned or cancelled one
-    never replaces a finished one. Merging several documents' outputs with plain
-    ``merge_bundles`` keeps later-wins; ``convert`` and ``convert_many`` apply the rule across
-    documents.
+    Treatment copy with the same id, and between two Plan copies the one whose status ranks
+    higher (planned, cancelled, finished, entered-in-error) is kept. Merging
+    several documents' outputs with plain ``merge_bundles`` keeps later-wins; ``convert`` and
+    ``convert_many`` apply the rule across documents.
     """
     resources, report, _plan_keys = _convert_document(doc, assume_timezone=assume_timezone)
     return resources, report
@@ -93,7 +93,11 @@ def _convert_document(
         resources.append(custodian)
 
     sections = doc.sections()
-    plan_copies: set[int] = set()  # id() of every dict a Plan of Treatment mapper produced
+    # id() of every dict a Plan of Treatment mapper produced. This relies on assign_ids changing
+    # those dicts in place: a step that replaced them with new dicts would lose the marks, and
+    # every Plan copy would silently be treated as an Encounters copy. The dicts stay alive in
+    # ``resources`` until the marks are read, so no id() is reused.
+    plan_copies: set[int] = set()
     ctx.encounter_ids = _encounter_ids(ctx, sections)
     for section in sections:
         spec = find_spec(section)
@@ -180,8 +184,9 @@ def convert_many(
     Resources are deduplicated by ``resourceType`` and ``id``; when two documents produce the
     same resource the later input wins (input order; filename order inside a zip), which may be
     the older document. Two exceptions, both for an ``Encounter``: one from Plan of Treatment
-    never replaces one from an Encounters section, and a planned or cancelled Plan copy never
-    replaces a finished one. Both hold whatever the order of the inputs.
+    never replaces one from an Encounters section, and between two Plan copies the one whose
+    status ranks higher (planned, cancelled, finished, entered-in-error) is kept, the later input
+    breaking a tie. Both hold whatever the order of the inputs.
     """
     bundles: list[dict] = []
     plan_keys: list[set[tuple[str, str]]] = []
@@ -221,8 +226,9 @@ def _dedupe_by_source(resources: Sequence[dict], yields: Sequence[bool]) -> list
 
     ``yields[i]`` is True when ``resources[i]`` came from Plan of Treatment; ``ValueError`` if the
     lengths differ. For an ``Encounter``, a Plan copy never replaces a kept Encounters copy, and
-    a planned or cancelled Plan copy never replaces a kept finished Plan copy. Everything else
-    is later-wins. The source of the kept copy is tracked, so it follows each replacement.
+    between two Plan copies the one whose status ranks higher (planned, cancelled, finished,
+    entered-in-error) is kept. Everything else is later-wins. The
+    source of the kept copy is tracked, so it follows each replacement.
     """
     if len(resources) != len(yields):
         raise ValueError(f"one flag per resource: {len(resources)} resources, {len(yields)} flags")
@@ -241,7 +247,23 @@ def _stays(kept: dict, kept_from_plan: bool, new: dict, new_from_plan: bool) -> 
         return False
     if not kept_from_plan:
         return True
-    return kept.get("status") == "finished" and new.get("status") in {"planned", "cancelled"}
+    kept_rank = _PLAN_STATUS_RANK.get(kept.get("status"))
+    new_rank = _PLAN_STATUS_RANK.get(new.get("status"))
+    return kept_rank is not None and new_rank is not None and new_rank < kept_rank
+
+
+# Between two Plan of Treatment copies of one Encounter, the copy whose status ranks higher is
+# kept and the later input breaks a tie. Input order says nothing about which document is newer,
+# so this is by status alone: a planned copy never undoes a cancellation, even from a newer
+# document that rebooked under the same id (Epic normally gives a rebooking a new id). A total
+# order makes the outcome independent of the order of the copies. A status missing from the
+# table (never produced by the Plan mapper) falls back to later-wins.
+_PLAN_STATUS_RANK: dict[str | None, int] = {
+    "planned": 0,
+    "cancelled": 1,
+    "finished": 2,
+    "entered-in-error": 3,
+}
 
 
 def _iter_inputs(path: str | os.PathLike[str]) -> Iterator[tuple[str, bytes]]:

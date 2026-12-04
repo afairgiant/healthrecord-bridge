@@ -40,8 +40,9 @@ hrb ccda2fhir MyChart_Export.zip -o bundle.json --report report.json
 `INPUT` is any `.xml` or `.zip`. Without `-o` the bundle goes to stdout. The conversion
 report is printed to stderr (silence it with `-q`). When several inputs produce the same
 resource (for example the same Patient in two exports) the later input wins, except that an
-`Encounter` from Plan of Treatment never replaces one from an Encounters section, and between
-two Plan of Treatment copies a planned or cancelled one never replaces a finished one.
+`Encounter` from Plan of Treatment never replaces one from an Encounters section, and of two
+Plan of Treatment copies the one whose status ranks higher (planned, then cancelled, finished,
+entered-in-error) is kept.
 
 Timestamps in some exports carry a time of day but no UTC offset. FHIR does not allow that,
 so such values are truncated to a date and the report tells you how many were affected. If
@@ -81,8 +82,8 @@ for entry in bundle["entry"]:
 ```
 
 Across documents, the rules that a Plan of Treatment `Encounter` never replaces one from an
-Encounters section, and that a planned or cancelled Plan of Treatment copy never replaces a
-finished one, are applied by `convert` and `convert_many`; `merge_bundles` keeps later-wins.
+Encounters section, and that of two Plan of Treatment copies the one whose status ranks higher
+is kept, are applied by `convert` and `convert_many`; `merge_bundles` keeps later-wins.
 
 Other entry points:
 
@@ -203,14 +204,13 @@ reference range and interpretation are rewritten to match), vital sign values (p
 with a constant height and a weight that stays within a small band), smoking status (always
 "Never smoker"), and every free-text field. Each section's narrative is rebuilt as a plain
 table with one row per entry, keeping the `ID` attributes that entries point at.
-Text-only sections (notes, history of present illness, payers, family history
-and so on) are reduced to "Narrative removed." with "Removed" in place of their entry text
-and hashed codes; sections the converter does not recognise get the same treatment and are
-listed in the report under `unrecognized_sections`. Plan of Treatment is converted (see
-below) but the synthesizer still blanks its entries the same way. Converting synthesized output
-therefore gives, for each encounter in a planned mood, an `Encounter` (`planned` unless its
-statusCode says otherwise) whose type is a placeholder ("Removed") code; encounters in other
-moods give nothing.
+Text-only sections (notes, history of present illness, payers, family history and so on) are reduced
+to "Narrative removed." with "Removed" in place of their entry text and hashed codes; sections the
+converter does not recognise get the same treatment and are listed in the report under
+`unrecognized_sections`. Plan of Treatment is converted (see below), so it is not listed there, but
+the synthesizer still blanks its entries the same way. Converting synthesized output therefore
+gives, for each encounter in a planned mood, an `Encounter` (`planned` unless its statusCode says
+otherwise) whose type is a placeholder ("Removed") code; encounters in other moods give nothing.
 
 All choices come from a generator seeded with `--seed`, so the same seed gives
 byte-identical output; without a seed a random one is used and printed. The seed is a
@@ -327,15 +327,18 @@ Limits:
   act that gains a second problem observation) gets the plain id in the first and content
   keys in the second.
 - A Patient or custodian Organization without an id is still keyed by the document.
-- A planned encounter from Plan of Treatment and a finished one from Encounters that carry
-  the same first CDA id get the same resource id. When they are converted together (one
-  `convert` or `convert_many` call, including the files of an XDM zip), the Encounters copy is
-  kept whatever the order of the inputs or the statuses. Two Plan of Treatment copies of the
-  same appointment keep the later input's (input order; filename order inside a zip, which may
-  be the older document), except that a planned or cancelled copy never replaces a finished
-  one. Two Encounters copies keep the later input's. Bundles from separate conversions,
-  upserted by id or merged with plain `merge_bundles`, still keep whichever is written last, so
-  convert all the exports of a patient in one `convert_many` call.
+- A planned encounter from Plan of Treatment and a finished one from Encounters that carry the same
+  first CDA id get the same resource id. When they are converted together (one `convert` or
+  `convert_many` call, including the files of an XDM zip), the Encounters copy is kept whatever the
+  order of the inputs or the statuses. Of two Plan of Treatment copies of the same appointment, the
+  one whose status ranks higher (planned, then cancelled, finished, entered-in-error) is kept, and
+  the later input (filename order inside a zip, which may be the older document) breaks a tie, so a
+  reschedule takes the later input's time. The converter cannot tell which document is newer, so
+  this goes by status alone: an older document cannot bring back an appointment a newer one
+  cancelled, and a newer one that rebooks under the same id cannot either. Two Encounters copies
+  keep the later input's. Bundles from separate conversions, upserted by id or merged with plain
+  `merge_bundles`, still keep whichever is written last, so convert all the exports of a patient in
+  one `convert_many` call.
 - A planned encounter without a CDA id is keyed by its section, code and time, so a
   rescheduled appointment arrives as a new resource, and one that was cancelled and then simply
   left out of newer documents (not marked cancelled) stays `planned` from the older document.

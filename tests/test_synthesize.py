@@ -278,6 +278,7 @@ def test_smoking_status_and_text_sections():
     assert enc.find("c:code", NS).get("code") != "185389009"
     assert enc.find("c:code", NS).get("displayName") == "Removed"
     assert report.entries_replaced["18776-5"] == 1
+    assert "18776-5" not in [u["code"] for u in report.unrecognized_sections]
     assert report.entries_replaced["10160-0"] == 3
     imm = root.xpath(".//c:section[c:code/@code='11369-6']//c:manufacturedMaterial", namespaces=NS)[
         0
@@ -540,3 +541,21 @@ def test_non_xml_body_is_removed_and_warned_about(tmp_path, capsys):
     assert report.anonymize.non_xml_body == "file"
     rc, err = run_cli(capsys, tmp_path, "synthesize", non_xml_body_document())
     assert rc == 0 and "nonXMLBody" in err
+
+
+def test_no_mapped_section_is_listed_as_unmapped():
+    """KNOWN_UNMAPPED only names sections the converter does not map; the synthesizer keeps its
+    own set for mapped sections it blanks, so removing a stale entry cannot change its report."""
+    from healthrecord_bridge.ccda.sections import KNOWN_UNMAPPED, SECTION_SPECS
+
+    assert not {s.loinc for s in SECTION_SPECS} & KNOWN_UNMAPPED.keys()
+
+
+def test_plan_section_without_code_is_not_unrecognized():
+    """A Plan of Treatment section found by its templateId alone is still one the converter maps."""
+    root = etree.fromstring(HANDWRITTEN.read_bytes())
+    plan = root.xpath(".//c:section[c:code/@code='18776-5']", namespaces=NS)[0]
+    plan.remove(plan.find("c:code", NS))
+    _, report = synthesize(etree.tostring(root), seed="s")
+    assert report.unrecognized_sections == []
+    assert report.entries_replaced["18776-5"] == 1
