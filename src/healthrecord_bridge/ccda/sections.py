@@ -66,7 +66,6 @@ SECTION_SPECS: tuple[SectionSpec, ...] = (
 )
 
 KNOWN_UNMAPPED: dict[str, str] = {
-    "18776-5": "Plan of Treatment",
     "18748-4": "Diagnostic Imaging Report",
     "121181": "DICOM Object Catalog",
     "47420-5": "Functional Status",
@@ -88,18 +87,14 @@ KNOWN_UNMAPPED: dict[str, str] = {
     "10164-2": "History of Present Illness",
     "11348-0": "Past Medical History",
     "29545-1": "Physical Exam",
-    "30954-2": "Results",
     "59774-0": "Procedure Findings",
     "8648-8": "Hospital Course",
     "11535-2": "Hospital Discharge Diagnosis",
     "10183-2": "Hospital Discharge Medications",
     "42344-2": "Discharge Diet",
-    "48765-2": "Allergies",
     "69730-0": "Instructions",
     "10187-3": "Review of Systems",
     "57852-6": "Problem list - Reported",
-    "47519-4": "History of Procedures",
-    "11369-6": "History of Immunization",
     "81321-7": "Care Team",
     "85847-2": "Patient Care team information",
     "34117-2": "History and Physical Note",

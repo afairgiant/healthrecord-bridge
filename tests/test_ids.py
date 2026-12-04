@@ -396,14 +396,14 @@ def test_plan_planned_then_plan_finished_keeps_later(tmp_path):
     ("first", "second", "expected"),
     [
         ("active", "cancelled", "cancelled"),
-        ("cancelled", "active", "planned"),
+        ("cancelled", "completed", "finished"),
         ("completed", "completed", "finished"),
         ("completed", "nullified", "entered-in-error"),
-        ("nullified", "active", "planned"),
+        ("cancelled", "nullified", "entered-in-error"),
     ],
 )
-def test_plan_copies_outside_the_finished_guard_keep_later(tmp_path, first, second, expected):
-    """Pins: only a finished Plan copy is protected from a later planned or cancelled one."""
+def test_plan_copies_outside_the_guards_keep_later(tmp_path, first, second, expected):
+    """Pins: a later Plan copy wins when its status ranks at least as high (see the tests below)."""
     enc = _two_plan_copies(tmp_path, first, second)
     assert enc["status"] == expected
     assert enc["period"]["start"] == START[LATER_TIME]
@@ -412,6 +412,16 @@ def test_plan_copies_outside_the_finished_guard_keep_later(tmp_path, first, seco
 def test_plan_finished_then_plan_planned_keeps_finished(tmp_path):
     enc = _two_plan_copies(tmp_path, "completed", "active")
     assert enc["status"] == "finished"
+    assert enc["period"]["start"] == START[PLAN_TIME]
+
+
+@pytest.mark.parametrize(
+    ("first", "expected"), [("cancelled", "cancelled"), ("nullified", "entered-in-error")]
+)
+def test_plan_called_off_then_older_plan_planned_keeps_called_off(tmp_path, first, expected):
+    """A newer document cancels the appointment; an older one, later in the zip, still has it."""
+    enc = _two_plan_copies(tmp_path, first, "active")
+    assert enc["status"] == expected
     assert enc["period"]["start"] == START[PLAN_TIME]
 
 
@@ -540,17 +550,43 @@ def test_dedupe_by_source_tracks_replaced_source():
         ("finished", "finished", "second"),
         ("finished", "entered-in-error", "second"),
         ("planned", "planned", "second"),
-        ("cancelled", "planned", "second"),
-        ("entered-in-error", "planned", "second"),
+        ("cancelled", "planned", "first"),
+        ("cancelled", "cancelled", "second"),
+        ("cancelled", "finished", "second"),
+        ("cancelled", "entered-in-error", "second"),
+        ("entered-in-error", "planned", "first"),
+        ("entered-in-error", "cancelled", "first"),
+        ("entered-in-error", "finished", "first"),
+        ("entered-in-error", "entered-in-error", "second"),
         ("finished", None, "second"),  # a missing status is read with .get, so later wins
         (None, "planned", "second"),
     ],
 )
-def test_dedupe_by_source_finished_plan_copy_not_replaced_by_planned(kept, new, winner):
+def test_dedupe_by_source_settled_plan_copy_not_replaced(kept, new, winner):
     from healthrecord_bridge.ccda import _dedupe_by_source
 
     out = _dedupe_by_source([_enc("first", kept), _enc("second", new)], [True, True])
     assert _tags(out) == [winner]
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        ("finished", "entered-in-error", "cancelled"),
+        ("finished", "cancelled", "entered-in-error"),
+        ("cancelled", "entered-in-error", "finished"),
+        ("entered-in-error", "planned", "finished"),
+        ("planned", "finished", "entered-in-error"),
+    ],
+)
+def test_dedupe_by_source_plan_status_rank_is_order_independent(order):
+    """Three Plan copies: the highest-ranked status is kept whatever the order of the copies."""
+    from healthrecord_bridge.ccda import _dedupe_by_source
+
+    out = _dedupe_by_source([_enc(st, st) for st in order], [True, True, True])
+    assert _tags(out) == ["entered-in-error"]
+    out = _dedupe_by_source([_enc(st, st) for st in order if st != "entered-in-error"], [True] * 2)
+    assert _tags(out) == ["finished"]
 
 
 def test_dedupe_by_source_finished_guard_is_between_plan_copies_only():
