@@ -64,10 +64,16 @@ def test_counts_match_section_entries(fixture_path):
     assert meds + skipped("Medications") == entries.get("10160-0", 0)
     assert len(types.get("Condition", [])) == entries.get("11450-4", 0)
     assert len(types.get("Procedure", [])) == entries.get("47519-4", 0)
-    assert len(types.get("Encounter", [])) == entries.get("46240-8", 0) + entries.get(
-        "18776-5", 0
-    ) - skipped("Plan of Treatment") - len(not_converted("Plan of Treatment"))
-    assert len(types.get("Immunization", [])) == entries.get("11369-6", 0)
+    assert len(types.get("Encounter", [])) == (
+        entries.get("46240-8", 0)
+        - len(not_converted("Encounters"))
+        + entries.get("18776-5", 0)
+        - skipped("Plan of Treatment")
+        - len(not_converted("Plan of Treatment"))
+    )
+    assert len(types.get("Immunization", [])) == entries.get("11369-6", 0) - len(
+        not_converted("Immunizations")
+    )
 
     organizers, lab_obs = component_observation_counts(fixture_path, "30954-2")
     assert len(types.get("DiagnosticReport", [])) == organizers

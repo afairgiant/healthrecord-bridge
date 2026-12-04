@@ -20,7 +20,7 @@ from pathlib import Path
 from ..fhir.bundle import make_bundle
 from . import xdm
 from .anonymize import AnonymizeReport, anonymize, anonymize_file
-from .context import Context
+from .context import Context, mood
 from .datetime_utils import normalize_offset
 from .document import CdaDocument, Section
 from .errors import CcdaError, NoDocumentsFoundError, NotClinicalDocumentError, UnsafeXmlError
@@ -64,22 +64,24 @@ def convert_document(
     timestamps are truncated to a date, because FHIR forbids a time without an
     offset, and the report notes how many were truncated.
 
-    Within one document an Encounter from an Encounters section always wins over a Plan of
-    Treatment copy with the same id, and between two Plan copies the one whose status ranks
-    higher (planned, cancelled, finished, entered-in-error) is kept. Merging
+    A planned copy is an Encounter built from an encounter in a planned mood, from Plan of
+    Treatment or from an Encounters section. Within one document an Encounter from an event-mood
+    Encounters entry always wins over a planned copy with the same id, and between two planned
+    copies the one whose status ranks higher (planned, cancelled, finished, entered-in-error) is
+    kept. Merging
     several documents' outputs with plain ``merge_bundles`` keeps later-wins; ``convert`` and
     ``convert_many`` apply the rule across documents.
     """
-    resources, report, _plan_keys = _convert_document(doc, assume_timezone=assume_timezone)
+    resources, report, _planned_keys = _convert_document(doc, assume_timezone=assume_timezone)
     return resources, report
 
 
 def _convert_document(
     doc: CdaDocument, *, assume_timezone: str | None = None
 ) -> tuple[list[dict], DocumentReport, set[tuple[str, str]]]:
-    """``convert_document`` plus the ``(resourceType, id)`` keys whose kept copy is a Plan copy.
+    """``convert_document`` plus the ``(resourceType, id)`` keys whose kept copy is planned.
 
-    The keys are what ``convert_many`` needs to apply the Plan/Encounters rule across documents;
+    The keys are what ``convert_many`` needs to apply the planned-copy rule across documents;
     they stay out of the resources and the report.
     """
     report = DocumentReport(source=doc.source_name, document_id=str(doc.id))
@@ -93,11 +95,10 @@ def _convert_document(
         resources.append(custodian)
 
     sections = doc.sections()
-    # id() of every dict a Plan of Treatment mapper produced. This relies on assign_ids changing
-    # those dicts in place: a step that replaced them with new dicts would lose the marks, and
-    # every Plan copy would silently be treated as an Encounters copy. The dicts stay alive in
-    # ``resources`` until the marks are read, so no id() is reused.
-    plan_copies: set[int] = set()
+    # ctx.planned_copies holds id() of every planned copy the mappers produced. This relies on
+    # assign_ids changing those dicts in place: a step that replaced them with new dicts would
+    # lose the marks, and every planned copy would silently be treated as a real visit. The dicts
+    # stay alive in ``resources`` until the marks are read, so no id() is reused.
     ctx.encounter_ids = _encounter_ids(ctx, sections)
     for section in sections:
         spec = find_spec(section)
@@ -113,12 +114,10 @@ def _convert_document(
         sr.resources_produced = len(produced)
         report.sections.append(sr)
         resources.extend(produced)
-        if spec.name == "Plan of Treatment":
-            plan_copies.update(id(r) for r in produced)
 
     ctx.assign_ids()
-    resources = _dedupe_by_source(resources, [id(r) in plan_copies for r in resources])
-    plan_keys = {(r["resourceType"], r["id"]) for r in resources if id(r) in plan_copies}
+    resources = _dedupe_by_source(resources, [id(r) in ctx.planned_copies for r in resources])
+    planned_keys = {(r["resourceType"], r["id"]) for r in resources if id(r) in ctx.planned_copies}
     resources.append(map_document_reference(ctx, custodian))
     provenance = map_provenance(ctx, resources)
     if provenance is not None:
@@ -144,18 +143,22 @@ def _convert_document(
             f"{ctx.invalid_timestamps} timestamps had an impossible day or UTC offset and were "
             "kept only at the precision before it (the month, or the date)"
         )
-    return resources, report, plan_keys
+    return resources, report, planned_keys
 
 
 def _encounter_ids(ctx: Context, sections: list[Section]) -> frozenset[CdaId]:
-    """Every CDA id of each encounter ``map_encounters`` would map, over all Encounters sections."""
+    """Every CDA id of each event-mood encounter in the Encounters sections (a real visit).
+
+    Encounters entries in a planned mood are left out: they are planned copies like a Plan of
+    Treatment entry, and the merge ranks them by status instead.
+    """
     found: set[CdaId] = set()
     for section in sections:
         spec = find_spec(section)
         if spec is None or spec.mapper is not map_encounters:
             continue
         for _ordinal, _entry, stmt in entries(section.element):
-            if stmt is not None and local_name(stmt) == "encounter":
+            if stmt is not None and local_name(stmt) == "encounter" and mood(stmt) == "EVN":
                 found.update(ctx.ids_of(stmt))
     return frozenset(found)
 
@@ -183,82 +186,84 @@ def convert_many(
 
     Resources are deduplicated by ``resourceType`` and ``id``; when two documents produce the
     same resource the later input wins (input order; filename order inside a zip), which may be
-    the older document. Two exceptions, both for an ``Encounter``: one from Plan of Treatment
-    never replaces one from an Encounters section, and between two Plan copies the one whose
+    the older document. Two exceptions, both for an ``Encounter``: a planned copy (from Plan of
+    Treatment, or an Encounters entry in a planned mood) never replaces one from an event-mood
+    Encounters entry, and between two planned copies the one whose
     status ranks higher (planned, cancelled, finished, entered-in-error) is kept, the later input
     breaking a tie. Both hold whatever the order of the inputs.
     """
     bundles: list[dict] = []
-    plan_keys: list[set[tuple[str, str]]] = []
+    planned_keys: list[set[tuple[str, str]]] = []
     reports: list[DocumentReport] = []
     for path in paths:
         for name, data in _iter_inputs(path):
             doc = CdaDocument.from_bytes(data, name)
             resources, report, keys = _convert_document(doc, assume_timezone=assume_timezone)
             bundles.append(make_bundle(resources))
-            plan_keys.append(keys)
+            planned_keys.append(keys)
             reports.append(report)
     if not bundles:
         raise NoDocumentsFoundError("no C-CDA documents found in the given inputs")
-    return _merge_documents(bundles, plan_keys), ConversionReport(reports)
+    return _merge_documents(bundles, planned_keys), ConversionReport(reports)
 
 
 def _merge_documents(
-    bundles: Sequence[dict], plan_keys: Sequence[AbstractSet[tuple[str, str]]]
+    bundles: Sequence[dict], planned_keys: Sequence[AbstractSet[tuple[str, str]]]
 ) -> dict:
-    """Merge the documents' Bundles by ``(resourceType, id)``; ``plan_keys`` marks Plan copies.
+    """Merge the documents' Bundles by ``(resourceType, id)``, ranking planned copies.
 
-    ``plan_keys[i]`` holds the keys of bundle ``i`` whose resource is a Plan of Treatment copy.
+    ``planned_keys[i]`` holds the keys of bundle ``i`` whose resource is a planned copy.
     Both sequences must be the same length; ``ValueError`` otherwise.
     """
     resources: list[dict] = []
-    yields: list[bool] = []
-    for bundle, keys in zip(bundles, plan_keys, strict=True):
+    flags: list[bool] = []
+    for bundle, keys in zip(bundles, planned_keys, strict=True):
         for entry in bundle.get("entry", []):
             r = entry["resource"]
             resources.append(r)
-            yields.append((r["resourceType"], r["id"]) in keys)
-    return make_bundle(_dedupe_by_source(resources, yields))
+            flags.append((r["resourceType"], r["id"]) in keys)
+    return make_bundle(_dedupe_by_source(resources, flags))
 
 
-def _dedupe_by_source(resources: Sequence[dict], yields: Sequence[bool]) -> list[dict]:
-    """One resource per (resourceType, id), in first-seen position; ``yields`` marks Plan copies.
+def _dedupe_by_source(resources: Sequence[dict], flags: Sequence[bool]) -> list[dict]:
+    """One resource per (resourceType, id), in first-seen position; ``flags`` marks planned ones.
 
-    ``yields[i]`` is True when ``resources[i]`` came from Plan of Treatment; ``ValueError`` if the
-    lengths differ. For an ``Encounter``, a Plan copy never replaces a kept Encounters copy, and
-    between two Plan copies the one whose status ranks higher (planned, cancelled, finished,
-    entered-in-error) is kept. Everything else is later-wins. The
-    source of the kept copy is tracked, so it follows each replacement.
+    ``flags[i]`` is True when ``resources[i]`` is a planned copy (from an encounter in a planned
+    mood); ``ValueError`` if the lengths differ. For an ``Encounter``, a planned copy never
+    replaces a kept copy of a real (event-mood) visit, and between two planned copies the one
+    whose status ranks higher (planned, cancelled, finished, entered-in-error) is kept.
+    Everything else is later-wins. The source of the kept copy is tracked, so it follows each
+    replacement.
     """
-    if len(resources) != len(yields):
-        raise ValueError(f"one flag per resource: {len(resources)} resources, {len(yields)} flags")
+    if len(resources) != len(flags):
+        raise ValueError(f"one flag per resource: {len(resources)} resources, {len(flags)} flags")
     kept: dict[tuple[str, str], tuple[dict, bool]] = {}
-    for r, from_plan in zip(resources, yields, strict=True):
+    for r, planned in zip(resources, flags, strict=True):
         key = (r["resourceType"], r["id"])
-        if key in kept and _stays(*kept[key], r, from_plan):
+        if key in kept and _stays(*kept[key], r, planned):
             continue
-        kept[key] = (r, from_plan)
+        kept[key] = (r, planned)
     return [r for r, _ in kept.values()]
 
 
-def _stays(kept: dict, kept_from_plan: bool, new: dict, new_from_plan: bool) -> bool:
+def _stays(kept: dict, kept_planned: bool, new: dict, new_planned: bool) -> bool:
     """True when the kept copy is not replaced by the new one (same key)."""
-    if kept["resourceType"] != "Encounter" or not new_from_plan:
+    if kept["resourceType"] != "Encounter" or not new_planned:
         return False
-    if not kept_from_plan:
+    if not kept_planned:
         return True
-    kept_rank = _PLAN_STATUS_RANK.get(kept.get("status"))
-    new_rank = _PLAN_STATUS_RANK.get(new.get("status"))
+    kept_rank = _PLANNED_STATUS_RANK.get(kept.get("status"))
+    new_rank = _PLANNED_STATUS_RANK.get(new.get("status"))
     return kept_rank is not None and new_rank is not None and new_rank < kept_rank
 
 
-# Between two Plan of Treatment copies of one Encounter, the copy whose status ranks higher is
+# Between two planned copies of one Encounter, the copy whose status ranks higher is
 # kept and the later input breaks a tie. Input order says nothing about which document is newer,
 # so this is by status alone: a planned copy never undoes a cancellation, even from a newer
 # document that rebooked under the same id (Epic normally gives a rebooking a new id). A total
 # order makes the outcome independent of the order of the copies. A status missing from the
-# table (never produced by the Plan mapper) falls back to later-wins.
-_PLAN_STATUS_RANK: dict[str | None, int] = {
+# table (never produced for a planned copy) falls back to later-wins.
+_PLANNED_STATUS_RANK: dict[str | None, int] = {
     "planned": 0,
     "cancelled": 1,
     "finished": 2,

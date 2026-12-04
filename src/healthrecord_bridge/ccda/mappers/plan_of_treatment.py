@@ -6,22 +6,14 @@ listed in ``not_converted`` with a reason and position; the reasons never repeat
 
 from __future__ import annotations
 
-from lxml import etree
-
-from ..context import Context, mood, status_code
+from ..context import Context, mood
 from ..document import Section
 from ..report import SectionReport, SkippedEntry
 from ..xml import local_name
-from ._shared import entries
-from .encounters import _encounter
+from ._shared import PLANNED_MOODS, entries, mood_reason
+from .encounters import planned_encounter
 
 _PLAN_CODE = "18776-5"
-# C-CDA R2.1 Planned Encounter V2 (2.16.840.1.113883.10.20.22.4.40); Planned moodCode value set
-# 2.16.840.1.113883.11.20.9.23.
-_PLANNED_MOODS = frozenset({"INT", "ARQ", "PRMS", "PRP", "RQO", "APT"})
-# The non-planned moods a not-converted reason may name (planned moods are converted, so never
-# reach it); any other value is reported without being echoed.
-_REPORTABLE_MOODS = frozenset({"EVN", "GOL", "DEF", "RSK", "EXPEC", "EVN.CRT"})
 
 
 def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> list[dict]:
@@ -36,30 +28,14 @@ def map_plan_of_treatment(ctx: Context, section: Section, sr: SectionReport) -> 
             sr.not_converted.append(SkippedEntry(f"{local_name(stmt)} entry", ordinal))
             continue
         m = mood(stmt)
-        if m not in _PLANNED_MOODS:
-            reason = (
-                f"encounter in mood {m}"
-                if m in _REPORTABLE_MOODS
-                else "encounter in an unrecognised mood"
-            )
-            sr.not_converted.append(SkippedEntry(reason, ordinal))
+        if m not in PLANNED_MOODS:
+            sr.not_converted.append(SkippedEntry(mood_reason("encounter", m), ordinal))
             continue
         ids = ctx.ids_of(stmt)
         if any(i in ctx.encounter_ids for i in ids):
+            # An event-mood (real) visit; a planned-mood Encounters copy is ranked at the merge.
             sr.skipped.append(SkippedEntry("also in Encounters section", ordinal))
             continue
         # A code-less section gets the same key the report uses, never the "" of an Encounters one.
-        out.append(_encounter(ctx, stmt, section.code or _PLAN_CODE, status=_plan_status(stmt)))
+        out.append(planned_encounter(ctx, stmt, section.code or _PLAN_CODE))
     return out
-
-
-def _plan_status(enc: etree._Element) -> str:
-    """FHIR status: ``planned`` unless the plan was called off or already happened."""
-    code = status_code(enc)
-    if code in {"cancelled", "aborted"}:
-        return "cancelled"
-    if code == "nullified":
-        return "entered-in-error"
-    if code == "completed":
-        return "finished"
-    return "planned"

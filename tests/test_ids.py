@@ -10,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import HANDWRITTEN, SYNTHEA, by_type
+from conftest import ALLOWED_ENCOUNTER_KEYS, HANDWRITTEN, SYNTHEA, by_type
 from healthrecord_bridge.ccda import NAMESPACE_HRB, convert, convert_many
 from healthrecord_bridge.ccda.ids import CdaId, content_id, fallback_id, identifier, resource_id
 from healthrecord_bridge.fhir.bundle import make_bundle, merge_bundles
-from test_plan_of_treatment import ALLOWED_ENCOUNTER_KEYS
 
 
 def test_namespace_is_fixed():
