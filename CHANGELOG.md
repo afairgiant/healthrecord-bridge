@@ -18,20 +18,20 @@ All notable changes to this project are recorded here. The format follows
   non-zero, and present in every section of `to_dict()`, as an empty list when there are
   none). Like `skipped`, `not_converted` lists a reason and position per entry, with a fixed
   reason such as `observation entry` or `encounter in mood EVN` (never text from the
-  document). Entries that share any id with an encounter in an Encounters section of the
-  same document are skipped.
-  The moodCode of the Encounters section (#27) is still ignored. The handwritten fixture
-  gains one id in `expected_ids.json`.
+  document). Entries that share any id with an event-mood encounter in an Encounters section
+  of the same document are skipped.
+  The handwritten fixture gains one id in `expected_ids.json`.
 
 ### Changed
 
 - When several documents are converted together (one `convert` or `convert_many` call,
-  including the files of an XDM zip), an Encounter from Plan of Treatment never replaces one
-  from an Encounters section with the same resource id, whatever their statuses. Between two
-  Plan of Treatment copies the one whose status ranks higher (planned, then cancelled,
+  including the files of an XDM zip), a planned copy of an Encounter (from Plan of Treatment,
+  or from an Encounters entry in a planned mood) never replaces one from an event-mood
+  Encounters entry with the same resource id, whatever their statuses. Between two planned
+  copies the one whose status ranks higher (planned, then cancelled,
   finished, entered-in-error) is kept, and the later input (filename order inside a zip)
-  breaks a tie. Bundles from separate conversions
-  merged with `merge_bundles` or upserted by id still keep the last one written.
+  breaks a tie. Bundles from separate conversions merged with `merge_bundles` or upserted by
+  id still keep the last one written.
 - A Plan of Treatment section, even with no entries, is now listed under
   `DocumentReport.sections`, not `unknown_sections` (this changes `report.format()` and
   `to_dict()`); for a Plan section with no `<code>`, the synthesizer's `entries_replaced` key
@@ -41,6 +41,21 @@ All notable changes to this project are recorded here. The format follows
 - `sections.KNOWN_UNMAPPED` no longer lists sections the converter maps (Plan of Treatment,
   Results, Allergies, Procedures, Immunizations). It only supplies titles for unrecognised
   sections, so the conversion report does not change.
+
+### Fixed
+
+- Encounters section: an encounter with statusCode `nullified` becomes `entered-in-error`, not
+  `finished` (#27). The moodCode is now read: an encounter in one of the six planned moods
+  becomes an `Encounter` with the same statuses as a Plan of Treatment one (`planned` unless
+  cancelled, aborted, nullified or completed) instead of `in-progress` or `finished`, and one
+  in any other non-event mood (for example GOL) is listed under `not_converted` instead of
+  becoming a finished visit. Such a planned Encounters copy is merged like a Plan of Treatment
+  copy (the higher-ranked status is kept, so it never undoes a cancellation), and only an
+  event-mood Encounters entry makes a Plan of Treatment entry a duplicate.
+- Immunizations section: an entry in any mood other than EVN (for example INT, a vaccine that
+  is intended, not given) is no longer converted to an `Immunization` with status `completed`
+  (#27). FHIR R4 has no planned status for `Immunization`, so the entry is listed under
+  `not_converted` with a reason such as `substanceAdministration in mood INT`.
 
 ## [0.3.0] - 2026-11-17
 

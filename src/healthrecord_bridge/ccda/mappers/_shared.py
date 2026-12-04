@@ -30,6 +30,19 @@ V3_ACT_CODE = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
 V2_0074 = "http://terminology.hl7.org/CodeSystem/v2-0074"
 DATA_ABSENT = "http://terminology.hl7.org/CodeSystem/data-absent-reason"
 
+# C-CDA Planned moodCode value set (2.16.840.1.113883.11.20.9.23), used by Planned Encounter V2.
+PLANNED_MOODS = frozenset({"INT", "ARQ", "PRMS", "PRP", "RQO", "APT"})
+# Every mood a not-converted reason may name; any other value is reported without being echoed,
+# so a reason never repeats text from the document.
+_NAMED_MOODS = PLANNED_MOODS | {"EVN", "GOL", "DEF", "RSK", "EXPEC", "EVN.CRT"}
+
+
+def mood_reason(statement: str, mood: str) -> str:
+    """Fixed not-converted reason for a ``statement`` (element name) in a mood not converted."""
+    if mood in _NAMED_MOODS:
+        return f"{statement} in mood {mood}"
+    return f"{statement} in an unrecognised mood"
+
 
 def statement_of(entry: etree._Element) -> etree._Element | None:
     """The clinical statement inside an ``entry`` (act, observation, ...)."""

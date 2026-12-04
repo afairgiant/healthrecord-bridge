@@ -5,11 +5,11 @@ from __future__ import annotations
 from lxml import etree
 
 from ..codes import concept_text
-from ..context import Context, status_code
+from ..context import Context, mood, status_code
 from ..document import Section, person_name
 from ..report import SectionReport, SkippedEntry
 from ..xml import SDTC_NS, attr, child, children, find, local_name
-from ._shared import V3_ACT_CODE, display_of, entries
+from ._shared import PLANNED_MOODS, V3_ACT_CODE, display_of, entries, mood_reason
 
 _CLASS_DISPLAY = {
     "AMB": "ambulatory",
@@ -54,6 +54,7 @@ _STATUS = {
     "aborted": "cancelled",
     "cancelled": "cancelled",
     "suspended": "onleave",
+    "nullified": "entered-in-error",
 }
 
 
@@ -66,8 +67,35 @@ def map_encounters(ctx: Context, section: Section, sr: SectionReport) -> list[di
         if local_name(stmt) != "encounter":
             sr.skipped.append(SkippedEntry(f"unsupported statement {local_name(stmt)}", ordinal))
             continue
-        out.append(_encounter(ctx, stmt, section.code))
+        m = mood(stmt)
+        if m == "EVN":
+            out.append(_encounter(ctx, stmt, section.code))
+        elif m in PLANNED_MOODS:
+            out.append(planned_encounter(ctx, stmt, section.code))
+        else:
+            sr.not_converted.append(SkippedEntry(mood_reason("encounter", m), ordinal))
     return out
+
+
+def planned_encounter(ctx: Context, enc: etree._Element, section_code: str | None) -> dict:
+    """An ``Encounter`` for an encounter in a planned mood, marked as a planned copy for merging.
+
+    Whether it comes from Plan of Treatment or an Encounters section, the same appointment gets
+    the same resource id, and the merge keeps the copy whose status ranks higher.
+    """
+    res = _encounter(ctx, enc, section_code, status=_planned_status(enc))
+    ctx.planned_copies.add(id(res))
+    return res
+
+
+def _planned_status(enc: etree._Element) -> str:
+    """FHIR status of a planned-mood encounter: ``planned`` unless called off or already done.
+
+    Taken from ``_STATUS`` so event and planned encounters map these statusCodes alike; the
+    statuses that only fit a visit under way (``in-progress``, ``onleave``) stay ``planned``.
+    """
+    status = _STATUS.get(status_code(enc) or "")
+    return status if status in {"cancelled", "entered-in-error", "finished"} else "planned"
 
 
 def _encounter(

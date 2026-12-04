@@ -39,9 +39,10 @@ hrb ccda2fhir MyChart_Export.zip -o bundle.json --report report.json
 
 `INPUT` is any `.xml` or `.zip`. Without `-o` the bundle goes to stdout. The conversion
 report is printed to stderr (silence it with `-q`). When several inputs produce the same
-resource (for example the same Patient in two exports) the later input wins, except that an
-`Encounter` from Plan of Treatment never replaces one from an Encounters section, and of two
-Plan of Treatment copies the one whose status ranks higher (planned, then cancelled, finished,
+resource (for example the same Patient in two exports) the later input wins, except for a
+planned copy of an `Encounter` (from Plan of Treatment, or an Encounters entry in a planned
+mood): it never replaces a real (event-mood) visit from an Encounters section, and of two
+planned copies the one whose status ranks higher (planned, then cancelled, finished,
 entered-in-error) is kept.
 
 Timestamps in some exports carry a time of day but no UTC offset. FHIR does not allow that,
@@ -81,9 +82,9 @@ for entry in bundle["entry"]:
     print(entry["resource"]["resourceType"], entry["resource"]["id"])
 ```
 
-Across documents, the rules that a Plan of Treatment `Encounter` never replaces one from an
-Encounters section, and that of two Plan of Treatment copies the one whose status ranks higher
-is kept, are applied by `convert` and `convert_many`; `merge_bundles` keeps later-wins.
+Across documents, the rules that a planned copy of an `Encounter` never replaces a real visit
+from an Encounters section, and that of two planned copies the one whose status ranks higher is
+kept, are applied by `convert` and `convert_many`; `merge_bundles` keeps later-wins.
 
 Other entry points:
 
@@ -260,11 +261,11 @@ The converter locates sections by LOINC `section/code` or by `templateId`; eithe
 | Medications | 10160-0 | `MedicationStatement` for event-mood entries with completed or active status, otherwise `MedicationRequest`; RxNorm code, dosage text, dose, route, frequency, effective period, reason |
 | Problems | 11450-4 | `Condition` (SNOMED and ICD-10-CM codes, onset, abatement, clinicalStatus, category problem-list-item) |
 | Procedures | 47519-4 | `Procedure` (code, status, performed date or period, body site, performer) |
-| Encounters | 46240-8 | `Encounter` (class derived from the type code, type, period, participants, location display, reason, discharge disposition) |
-| Plan of Treatment | 18776-5 | `Encounter` with status `planned` (`finished` once completed) for each Planned Encounter (any `encounter` entry whose moodCode is one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as an upcoming appointment; mapped: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, completed gives `finished`, anything else `planned`. Other entries and encounters in any other mood are counted as *not converted*; encounters any of whose ids is also an id of an encounter in an Encounters section of the same document are skipped |
+| Encounters | 46240-8 | `Encounter` (class derived from the type code, type, period, participants, location display, reason, discharge disposition). A statusCode of nullified gives `entered-in-error`. An encounter in a planned mood (INT, ARQ, PRMS, PRP, RQO or APT) gets the same statuses as in Plan of Treatment (`planned` unless cancelled, aborted, nullified or completed) and is merged like a Plan of Treatment copy; one in any other mood but EVN is counted as *not converted* |
+| Plan of Treatment | 18776-5 | `Encounter` with status `planned` (`finished` once completed) for each Planned Encounter (any `encounter` entry whose moodCode is one of the six planned moods INT, ARQ, PRMS, PRP, RQO or APT, such as an upcoming appointment; mapped: type, period, participants, location, reason). A statusCode of cancelled or aborted gives `cancelled`, nullified gives `entered-in-error`, completed gives `finished`, anything else `planned`. Other entries and encounters in any other mood are counted as *not converted*; encounters any of whose ids is also an id of an event-mood encounter in an Encounters section of the same document are skipped |
 | Vital Signs | 8716-3 | One `Observation` per organizer component (category vital-signs, LOINC code, UCUM quantity, effective time) |
 | Results | 30954-2 | `DiagnosticReport` per organizer plus one `Observation` per component (category laboratory; quantity, string, coded or range values; reference ranges; interpretation) |
-| Immunizations | 11369-6 | `Immunization` (CVX code, occurrence date, completed or not-done with reason, lot number, manufacturer, route, site, dose, performer) |
+| Immunizations | 11369-6 | `Immunization` (CVX code, occurrence date, completed or not-done with reason, lot number, manufacturer, route, site, dose, performer). An entry in any mood other than EVN (INT: intended, not given) is counted as *not converted*, because FHIR R4 `Immunization` has no planned status |
 | Social History | 29762-2 | `Observation` (category social-history). Smoking status (LOINC 72166-2) is coerced to a coded SNOMED value, including when the source writes it as text |
 
 Code systems: SNOMED CT, LOINC, RxNorm, CVX, ICD-10-CM, ICD-9-CM, CPT, HCPCS, NDC, UCUM,
@@ -288,7 +289,9 @@ any other section not in the table. The other sections are counted and listed in
 with their entry counts so you can see what is being left behind. Vital sign panels are not
 grouped (no blood pressure panel with components; systolic and diastolic are separate
 Observations). Encounter and medication references between resources (for example
-`Condition.encounter`) are not populated.
+`Condition.encounter`) are not populated. Immunizations in a mood other than EVN (INT) and
+encounters in a mood that is neither an event nor planned are counted under `not converted`
+too.
 
 ## Deterministic ids and upserts
 
@@ -327,27 +330,28 @@ Limits:
   act that gains a second problem observation) gets the plain id in the first and content
   keys in the second.
 - A Patient or custodian Organization without an id is still keyed by the document.
-- A planned encounter from Plan of Treatment and a finished one from Encounters that carry the same
-  first CDA id get the same resource id. When they are converted together (one `convert` or
-  `convert_many` call, including the files of an XDM zip), the Encounters copy is kept whatever the
-  order of the inputs or the statuses. Of two Plan of Treatment copies of the same appointment, the
-  one whose status ranks higher (planned, then cancelled, finished, entered-in-error) is kept, and
-  the later input (filename order inside a zip, which may be the older document) breaks a tie, so a
-  reschedule takes the later input's time. The converter cannot tell which document is newer, so
-  this goes by status alone: an older document cannot bring back an appointment a newer one
-  cancelled, and a newer one that rebooks under the same id cannot either. Two Encounters copies
-  keep the later input's. Bundles from separate conversions, upserted by id or merged with plain
-  `merge_bundles`, still keep whichever is written last, so convert all the exports of a patient in
-  one `convert_many` call.
+- A planned copy of an appointment (from Plan of Treatment, or an Encounters entry in a planned
+  mood) and a real visit from an event-mood Encounters entry that carry the same first CDA id get
+  the same resource id. When they are converted together (one `convert` or `convert_many` call,
+  including the files of an XDM zip), the real visit is kept whatever the order of the inputs or the
+  statuses. Of two planned copies of the same appointment, the one whose status ranks higher
+  (planned, then cancelled, finished, entered-in-error) is kept, and the later input (filename order
+  inside a zip, which may be the older document) breaks a tie, so a reschedule takes the later
+  input's time. The converter cannot tell which document is newer, so this goes by status alone: an
+  older document cannot bring back an appointment a newer one cancelled, and a newer one that
+  rebooks under the same id cannot either. Two real visits keep the later input's. Bundles from
+  separate conversions, upserted by id or merged with plain `merge_bundles`, still keep whichever is
+  written last, so convert all the exports of a patient in one `convert_many` call.
 - A planned encounter without a CDA id is keyed by its section, code and time, so a
   rescheduled appointment arrives as a new resource, and one that was cancelled and then simply
   left out of newer documents (not marked cancelled) stays `planned` from the older document.
-- Within one document, a Plan of Treatment encounter is skipped when any of its ids equals an
-  id of an Encounters entry. A root-only id (no extension) shared by unrelated entries can
-  cause such a skip. Sections are keyed by their own code, so a section that is recognised as
-  Encounters by template but carries code 18776-5 shares its key with a Plan section in the
-  same document, and entries without an id there can still share ids; the Encounters copy is
-  kept. This needs unusual or crafted input.
+- Within one document, a Plan of Treatment encounter is skipped when any of its ids equals an id of
+  an event-mood Encounters entry. A root-only id (no extension) shared by unrelated entries can
+  cause such a skip. A Plan entry and a planned-mood Encounters entry are not skipped but merged by
+  resource id, so if they share only an id other than the first they give two Encounters. Sections
+  are keyed by their own code, so a section that is recognised as Encounters by template but carries
+  code 18776-5 shares its key with a Plan section in the same document, and entries without an id
+  there can still share ids; the Encounters copy is kept. This needs unusual or crafted input.
 - Across documents, copies are matched only through the resource id, which is derived from the
   first CDA id: a Plan entry whose first id differs but whose other ids match an Encounters
   entry in another document still gives a second Encounter (pinned by

@@ -5,11 +5,11 @@ from __future__ import annotations
 from lxml import etree
 
 from ..codes import concept_text, quantity
-from ..context import Context, negated, status_code
+from ..context import Context, mood, negated, status_code
 from ..document import Section, person_name
 from ..report import SectionReport, SkippedEntry
 from ..xml import child, child_text, children, find, local_name
-from ._shared import display_of, entries
+from ._shared import display_of, entries, mood_reason
 
 
 def map_immunizations(ctx: Context, section: Section, sr: SectionReport) -> list[dict]:
@@ -20,6 +20,14 @@ def map_immunizations(ctx: Context, section: Section, sr: SectionReport) -> list
             continue
         if local_name(stmt) != "substanceAdministration":
             sr.skipped.append(SkippedEntry(f"unsupported statement {local_name(stmt)}", ordinal))
+            continue
+        m = mood(stmt)
+        if m != "EVN":
+            # INT is a vaccine the clinician intends to give. FHIR's Immunization only records
+            # given or not-given doses (no planned status), so it is reported, not converted.
+            sr.not_converted.append(
+                SkippedEntry(mood_reason("substanceAdministration", m), ordinal)
+            )
             continue
         res = _immunization(ctx, stmt, section.code)
         if res is None:
