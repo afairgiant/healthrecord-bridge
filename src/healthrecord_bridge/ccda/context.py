@@ -32,7 +32,11 @@ class Context:
     claims: list[_Claim] = field(default_factory=list)
     """Every resource made by ``new_resource``, for ``assign_ids`` to give its final id."""
     encounter_ids: frozenset[CdaId] = frozenset()
-    """Every CDA id of each encounter the Encounters sections hold, filled once per document."""
+    """Every CDA id of each event-mood encounter the Encounters sections hold, filled once per
+    document."""
+    planned_copies: set[int] = field(default_factory=set)
+    """``id()`` of every ``Encounter`` built from an encounter in a planned mood, from Plan of
+    Treatment or from an Encounters section; merging ranks these by status (see ``convert``)."""
 
     # ---- codes and text ---------------------------------------------------------
 

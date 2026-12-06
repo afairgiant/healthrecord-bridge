@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from healthrecord_bridge.ccda import convert_bytes
+
 FIXTURES = Path(__file__).parent / "fixtures"
 SYNTHEA = sorted((FIXTURES / "synthea").glob("*.xml"))
 HANDWRITTEN = FIXTURES / "handwritten" / "mychart_like_ccd.xml"
@@ -85,3 +87,107 @@ def run_cli(capsys, tmp_path: Path, command: str, data: bytes) -> tuple[int, str
     src.write_bytes(data)
     rc = main([command, str(src), str(tmp_path / "out.xml"), "--seed", "s"])
     return rc, capsys.readouterr().err
+
+
+# ---- snippet documents (Plan of Treatment, Encounters and mood tests) --------------------
+
+PLAN = "18776-5"
+ENCOUNTERS = "46240-8"
+PLAN_TEMPLATE = "2.16.840.1.113883.10.20.22.2.10"
+ENCOUNTERS_TEMPLATE = "2.16.840.1.113883.10.20.22.2.22"
+ENCOUNTERS_TEMPLATE_V1 = "2.16.840.1.113883.10.20.22.2.22.1"
+
+DOCUMENT = """<?xml version="1.0" encoding="UTF-8"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <templateId root="2.16.840.1.113883.10.20.22.1.2"/>
+  <id root="1.2.3.4" extension="{doc}"/>
+  <code code="34133-9" codeSystem="2.16.840.1.113883.6.1"/>
+  <title>Snippet</title>
+  <effectiveTime value="20260301"/>
+  <recordTarget>
+    <patientRole>
+      <id root="1.2.3.4.5" extension="P-1"/>
+      <patient>
+        <name><given>Alex</given><family>Testperson</family></name>
+        <administrativeGenderCode code="F" codeSystem="2.16.840.1.113883.5.1"/>
+        <birthTime value="19800101"/>
+      </patient>
+    </patientRole>
+  </recordTarget>
+  <component><structuredBody>{sections}</structuredBody></component>
+</ClinicalDocument>
+"""
+
+
+def section(
+    code: str | None = PLAN,
+    entries: str = "",
+    *,
+    template: str | None = None,
+    null_flavor: str | None = None,
+) -> str:
+    """One ``<component><section>``; ``code=None`` leaves the ``<code>`` element out."""
+    attrs = f' nullFlavor="{null_flavor}"' if null_flavor else ""
+    tpl = f'<templateId root="{template}"/>' if template else ""
+    cod = f'<code code="{code}" codeSystem="2.16.840.1.113883.6.1"/>' if code else ""
+    return f"<component><section{attrs}>{tpl}{cod}{entries}</section></component>"
+
+
+def document(*secs: str, doc: str = "DOC-1") -> str:
+    """The document text with ``secs`` as its sections and ``doc`` as its document id."""
+    return DOCUMENT.format(sections="".join(secs), doc=doc)
+
+
+def convert_sections(*secs: str):
+    return convert_bytes(document(*secs).encode("utf-8"), "snippet.xml")
+
+
+def cda_id(root: str, ext: str | None = None) -> str:
+    return f'<id root="{root}"' + (f' extension="{ext}"' if ext else "") + "/>"
+
+
+NULL_ID = '<id nullFlavor="NI"/>'
+
+ALLOWED_ENCOUNTER_KEYS = frozenset(
+    {
+        "resourceType",
+        "id",
+        "meta",
+        "status",
+        "identifier",
+        "type",
+        "class",
+        "subject",
+        "period",
+        "participant",
+        "reasonCode",
+        "location",
+        "hospitalization",
+    }
+)
+
+
+def enc(
+    mood: str | None = "APT",
+    *,
+    ids: tuple[str, ...] = (),
+    status: str | None = "active",
+    code: str | None = "185389009",
+    time: str | None = '<effectiveTime value="20270115093000-0500"/>',
+    extra: str = "",
+) -> str:
+    """An ``<entry><encounter>`` with synthetic content."""
+    attrs = f' moodCode="{mood}"' if mood is not None else ""
+    return (
+        f'<entry><encounter classCode="ENC"{attrs}>'
+        + "".join(ids)
+        + (f'<code code="{code}" codeSystem="2.16.840.1.113883.6.96"/>' if code else "")
+        + (f'<statusCode code="{status}"/>' if status else "")
+        + (time or "")
+        + extra
+        + "</encounter></entry>"
+    )
+
+
+def encounters_of(bundle: dict) -> list[dict]:
+    return by_type(bundle).get("Encounter", [])

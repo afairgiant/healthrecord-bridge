@@ -28,8 +28,8 @@ class SectionReport:
     """Set when the section itself is marked ``nullFlavor`` (for example "no known allergies")."""
     not_converted: list[SkippedEntry] = field(default_factory=list)
     """Entries of a kind this version does not convert (for example planned observations in
-    Plan of Treatment), each with a reason and its position; currently set only by Plan of
-    Treatment. Unlike ``skipped``, this is not a problem with the entry."""
+    Plan of Treatment, or intended immunizations), each with a reason and its position. Unlike
+    ``skipped``, this is not a problem with the entry."""
 
 
 @dataclass(slots=True)
